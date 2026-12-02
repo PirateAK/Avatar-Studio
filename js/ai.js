@@ -77,13 +77,18 @@ export async function generateText({ prompt }) {
 
 export const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 
+/* Shared framing rules for every orthographic side view. These keep scale,
+   position, lighting and background identical across the six views so the
+   sides can later be matched, cut out and assembled. */
+const SIDE_RULES = 'Render as a strict orthographic side view: camera level with the object’s mid-height, no perspective tilt, no top-down or low-angle. Centre the whole object horizontally, with its feet/base on the same ground line at the bottom and its full height filling about 80% of the frame height. Symmetric neutral rest pose, every limb visible, no limb hidden behind another where avoidable. Flat, plain, uniform mid-grey background with no floor, horizon, or cast shadow. Even diffuse lighting, no cast shadows. Same colours, materials and proportions as the reference.';
+
 export const DIRECTORS = {
   'generate-view': {
     label: 'Generate first view',
     needs: [],
     build: ({ prompt, quality }) => ({
       kind: 'generate',
-      prompt,
+      prompt: `${prompt}. ${SIDE_RULES}`,
       quality,
     }),
   },
@@ -96,7 +101,7 @@ export const DIRECTORS = {
     build: ({ prompt, source, target }) => ({
       kind: 'edit',
       dataUrl: source.dataUrl,
-      prompt: `This image shows the ${source.view} view of an object. Produce the ${target} view of the SAME object: identical shape, colours, materials, proportions and details, seen from the ${target}. Keep the object centred on a plain neutral background, same lighting direction relative to the object. ${prompt}`,
+      prompt: `This image shows the ${source.view} view of an object. Produce the ${target} view of the SAME object: identical shape, colours, materials, proportions and details, seen from the ${target}. ${SIDE_RULES} ${prompt}`,
     }),
   },
   'modify-view': {
