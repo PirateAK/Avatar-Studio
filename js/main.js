@@ -147,10 +147,16 @@ async function runDirector() {
   }
 }
 
-function sendResultToViewport() {
+async function sendResultToViewport() {
   if (!state.view || !stage.hasImage()) return;
-  viewports.setImage(state.view, stage.image());
-  toast(`Filed as ${state.view} view.`, 'ok');
+  try {
+    await viewports.setImage(state.view, stage.image());
+  } catch (e) {
+    toast(e.message, 'err');
+    return;
+  }
+  stage.clear();
+  toast(`Moved to ${state.view} view.`, 'ok');
   markDirty();
 }
 
