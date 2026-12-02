@@ -27,7 +27,7 @@ export const library = {
 };
 
 async function renderList(state, dlg) {
-  const list = dlg.querySelector('.lib-list');
+  const list = (dlg.node || dlg).querySelector('.lib-list');
   const recs = (await storage.all('library')).sort((a, b) => (b.at || 0) - (a.at || 0));
   list.replaceChildren(
     ...(recs.length ? recs.map(r => el('div', { class: 'tp-row', style: 'border-bottom:1px solid var(--line);padding:6px 0' },
