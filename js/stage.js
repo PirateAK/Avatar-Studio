@@ -45,6 +45,14 @@ export const stage = {
     render();
   },
 
+  clear() {
+    img = null;
+    view.x = 0; view.y = 0; view.scale = 1; view.rot = 0;
+    $('#stageEmpty').style.display = '';
+    emit('image');
+    render();
+  },
+
   setGrid(next) {
     Object.assign(grid, next);
     render();

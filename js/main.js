@@ -8,7 +8,7 @@ import { storage } from './storage.js';
 import { stage } from './stage.js';
 import { viewports } from './viewports.js';
 import { setup } from './setup.js';
-import { library } from './library.js';
+import { library, savePrompt } from './library.js';
 
 export const state = {
   ai: { configured: false, mode: 'demo', model: '', detail: '', keyMask: '' },
@@ -64,6 +64,24 @@ function refreshPromptButtons() {
   $('#destNote').textContent = dest;
 
   $('#sendToView').disabled = !(state.view && stage.hasImage()) || state.busy;
+  $('#clearStage').disabled = !stage.hasImage() || state.busy;
+  $('#clearView').disabled = !(state.view && viewports.has(state.view)) || state.busy;
+  $('#savePrompt').disabled = !stage.hasImage() || !$('#prompt').value.trim() || state.busy;
+}
+
+async function clearStageImage() {
+  if (!stage.hasImage()) return;
+  if (!await confirmDialog({ title: 'Clear main window?', body: 'Remove the image from the main window? This cannot be undone.' })) return;
+  stage.clear();
+  markDirty();
+}
+
+async function clearSelectedViewport() {
+  const v = state.view;
+  if (!v || !viewports.has(v)) return;
+  if (!await confirmDialog({ title: `Clear ${v} view?`, body: `Remove the ${v} viewport image? This cannot be undone.` })) return;
+  viewports.clear(v);
+  markDirty();
 }
 
 async function runDirector() {
@@ -264,6 +282,9 @@ async function boot() {
   $('#prompt').addEventListener('input', refreshPromptButtons);
   $('#send').addEventListener('click', runDirector);
   $('#sendToView').addEventListener('click', sendResultToViewport);
+  $('#clearStage').addEventListener('click', clearStageImage);
+  $('#clearView').addEventListener('click', clearSelectedViewport);
+  $('#savePrompt').addEventListener('click', () => savePrompt(state, null));
   $('#prompt').addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !$('#send').disabled) runDirector();
   });

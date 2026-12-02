@@ -35,7 +35,12 @@ async function renderList(state, dlg) {
       el('div', { style: 'flex:1;min-width:0' },
         el('div', { text: `${r.kind} · ${r.name}` }),
         el('div', { class: 'muted tiny', text: new Date(r.at || 0).toLocaleString() })),
-      r.kind === 'texture'
+      r.kind === 'prompt'
+        ? el('button', { class: 'btn tiny', type: 'button', text: 'Load prompt', onclick: () => {
+            dlg.close();
+            loadPrompt(r);
+          } })
+      : r.kind === 'texture'
         ? el('button', { class: 'btn tiny', type: 'button', text: 'Apply to selected view', onclick: async () => {
             const v = state.view;
             if (!v || !viewports.has(v)) { toast('Select a filled viewport first.', 'err'); return; }
@@ -120,6 +125,53 @@ async function saveStageImage(state, dlg) {
   });
   toast('Saved the main window image to the library.', 'ok');
   renderList(state, dlg);
+}
+
+/** Save the prompt-bar fields plus a small thumbnail of the main window image. */
+export async function savePrompt(state, dlg) {
+  const src = stage.image();
+  if (!src) { toast('Put an output in the main window first — it becomes the thumbnail.', 'err'); return; }
+  const prompt = $('#prompt').value.trim();
+  if (!prompt) { toast('Write a prompt first.', 'err'); return; }
+  const thumb = await makeThumb(src, 256);
+  await storage.put('library', {
+    id: `prompt-${Date.now()}`, kind: 'prompt',
+    name: prompt.length > 60 ? prompt.slice(0, 57) + '…' : prompt,
+    prompt,
+    director: $('#director').value,
+    quality: $('#quality').value,
+    target: $('#targetView').value,
+    dataUrl: thumb, at: Date.now(),
+  });
+  toast('Prompt saved to the library.', 'ok');
+  if (dlg) renderList(state, dlg);
+}
+
+/** Restore a saved prompt into the prompt bar. Events let main.js refresh buttons. */
+function loadPrompt(r) {
+  $('#director').value = r.director || 'generate-view';
+  $('#quality').value = r.quality || 'standard';
+  $('#targetView').value = r.target || 'front';
+  $('#prompt').value = r.prompt || '';
+  $('#director').dispatchEvent(new Event('change'));
+  $('#prompt').dispatchEvent(new Event('input'));
+  toast(`Loaded “${r.name}”.`, 'ok');
+}
+
+function makeThumb(dataUrl, max) {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => {
+      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.naturalWidth * s));
+      c.height = Math.max(1, Math.round(im.naturalHeight * s));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/png'));
+    };
+    im.onerror = () => reject(new Error('Thumbnail could not be created.'));
+    im.src = dataUrl;
+  });
 }
 
 async function exportAll() {
