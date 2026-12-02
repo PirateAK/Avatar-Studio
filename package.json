@@ -1,0 +1,9 @@
+{
+  "name": "avatar-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI-assembled 3D avatar builder from six orthographic views",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

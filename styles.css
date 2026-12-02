@@ -1,0 +1,228 @@
+/* styles.css — Avatar Studio. Layout: top bar / [tool pane | main window |
+   6 viewports] / prompt bar. Dark studio theme, flat panels, no decoration
+   that fights the image content. */
+
+:root {
+  --bg: #17181c;
+  --panel: #1f2127;
+  --panel-2: #262931;
+  --line: #3a3e48;
+  --text: #e8e9ec;
+  --muted: #9a9eab;
+  --accent: #4f9cf5;
+  --accent-press: #3c7fd0;
+  --danger: #e5604f;
+  --ok: #4fbf7a;
+  --radius: 8px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, 'Segoe UI', sans-serif;
+  overflow: hidden;
+}
+
+#app {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+/* ---------------- top bar ---------------- */
+#topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand { letter-spacing: .4px; }
+#aiBadge {
+  cursor: pointer;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+#aiBadge.live { color: var(--ok); border-color: var(--ok); }
+#aiBadge.demo { color: var(--muted); }
+
+/* ---------------- workspace ---------------- */
+#workspace {
+  --tpw: 230px;
+  display: grid;
+  grid-template-columns: var(--tpw) 5px 1fr 300px;
+  min-height: 0;
+}
+
+/* tool pane */
+#toolpane {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.tp-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.tp-section { display: flex; flex-direction: column; gap: 6px; }
+.tp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+
+/* drag bar between tool pane and main window */
+#dragbar {
+  background: var(--line);
+  cursor: col-resize;
+  touch-action: none;
+}
+#dragbar:hover, #dragbar.dragging { background: var(--accent); }
+
+/* main window */
+#mainwin {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background:
+    radial-gradient(1200px 800px at 70% 20%, #23252c 0%, var(--bg) 60%);
+}
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#stageEmpty {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+
+/* viewports */
+#views {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 6px;
+  min-height: 0;
+}
+.vp {
+  position: relative;
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-height: 0;
+}
+.vp.selected { border-color: var(--accent); }
+.vp.filled .vp-empty { display: none; }
+.vp-tag {
+  position: absolute; top: 4px; left: 6px;
+  font-size: 11px; color: var(--muted);
+  background: rgba(0,0,0,.35);
+  padding: 1px 6px; border-radius: 4px;
+  z-index: 2;
+}
+.vp-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vp-empty {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px;
+}
+
+/* ---------------- prompt bar ---------------- */
+#promptbar {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pb-row { display: flex; align-items: center; gap: 8px; }
+#prompt { flex: 1; resize: none; min-height: 52px; font: inherit; }
+#send { min-width: 90px; }
+#send:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------------- controls ---------------- */
+.btn {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-press); }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.input {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.input:focus { outline: 1px solid var(--accent); }
+.input.tiny { padding: 3px 6px; }
+select.input { cursor: pointer; }
+
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.tiny { font-size: 11px; }
+.grow { flex: 1; }
+
+/* ---------------- dialogs ---------------- */
+/* dialog stacking: the overlay is a grid, every dialog occupies the SAME
+   cell (grid-area 1/1) so multiple open dialogs stack; paint order comes
+   from the z-index util.js assigns (101 + stack position). */
+.overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.45);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+}
+.overlay[hidden] { display: none; }
+.dialog {
+  grid-area: 1 / 1;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+  min-width: 360px;
+  max-width: 560px;
+  max-height: 80vh;
+  overflow: auto;
+  box-shadow: 0 12px 40px rgba(0,0,0,.5);
+}
+.dialog[hidden] { display: none; }
+.dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.lib-list { max-height: 50vh; overflow: auto; }
+.open-list { max-height: 50vh; overflow: auto; }
+.dialog h3 { margin: 0 0 12px; }
+.dialog .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+/* toast */
+#toasts {
+  position: fixed; bottom: 120px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 6px; z-index: 200;
+  pointer-events: none;
+}
+.toast {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  padding: 8px 14px;
+  border-radius: 6px;
+  max-width: 70vw;
+  box-shadow: 0 6px 20px rgba(0,0,0,.4);
+}
+.toast.ok { border-left-color: var(--ok); }
+.toast.err { border-left-color: var(--danger); }

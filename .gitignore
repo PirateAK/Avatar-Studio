@@ -1,0 +1,22 @@
+# Secrets — never commit these
+config/ai-provider.json
+config/services.json
+
+# Local data
+config/blobs/
+config/idb-backup/
+.env
+.env.*
+
+# Generated / local-only artifacts
+*.log
+node_modules/
+out/
+dist/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Local verification scripts (not shipped)
+.verify/

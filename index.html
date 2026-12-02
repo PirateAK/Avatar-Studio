@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= top bar ================= -->
+  <header id="topbar">
+    <strong class="brand">Avatar Studio</strong>
+    <span class="muted small" id="aiBadge" data-act="open-setup">AI: checking…</span>
+    <span class="grow"></span>
+    <button class="btn" type="button" data-act="open-setup">Setup</button>
+    <button class="btn" type="button" data-act="open-library">Library</button>
+  </header>
+
+  <!-- ================= workspace ================= -->
+  <div id="workspace">
+
+    <!-- ---- tool pane (left) ---- -->
+    <aside id="toolpane">
+      <div class="tp-section">
+        <label class="tp-label">Grid sizer <span class="muted" id="gridPx">96 px</span></label>
+        <input id="gridSize" type="range" min="16" max="256" step="4" value="96" aria-label="Grid cell size in pixels">
+        <div class="tp-row">
+          <label class="chk"><input id="gridOn" type="checkbox" checked> Grid on</label>
+          <label class="chk"><input id="gridSnap" type="checkbox"> Snap</label>
+        </div>
+        <div class="tp-row">
+          <span class="muted small">Scale</span>
+          <input id="gridScaleNum" class="input tiny" type="number" value="1" min="0.01" step="0.1" style="width:64px"> <span class="muted small">:</span>
+          <input id="gridScaleDen" class="input tiny" type="number" value="1" min="0.01" step="0.1" style="width:64px">
+          <span class="muted small" id="scaleNote">1 screen inch = 1 model inch*</span>
+        </div>
+        <div class="muted tiny">*approximate — calibrate in Setup for your monitor.</div>
+      </div>
+
+      <div class="tp-section">
+        <div class="tp-label">Project</div>
+        <button class="btn wide" type="button" data-act="file-open">Open…</button>
+        <button class="btn wide" type="button" data-act="file-save">Save</button>
+        <button class="btn wide" type="button" data-act="file-saveas">Save As…</button>
+        <button class="btn wide" type="button" data-act="file-savedraft">Save Draft</button>
+      </div>
+
+      <div class="tp-section">
+        <div class="tp-label">Model name</div>
+        <input id="modelName" class="input" type="text" placeholder="untitled avatar" autocomplete="off">
+      </div>
+    </aside>
+
+    <!-- ---- drag bar: resize tool pane ---- -->
+    <div id="dragbar" role="separator" aria-orientation="vertical" aria-label="Resize tool pane" title="Drag to resize the tool pane"></div>
+
+    <!-- ---- main window (center) ---- -->
+    <main id="mainwin">
+      <canvas id="stage"></canvas>
+      <div id="stageEmpty" class="muted">Drop or generate an image — wheel to zoom, drag to pan, right-drag or [ ] to rotate</div>
+    </main>
+
+    <!-- ---- viewport column (right) ---- -->
+    <section id="views">
+      <div class="vp" data-view="front"><div class="vp-tag">Front</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+      <div class="vp" data-view="back"><div class="vp-tag">Back</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+      <div class="vp" data-view="left"><div class="vp-tag">Left</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+      <div class="vp" data-view="right"><div class="vp-tag">Right</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+      <div class="vp" data-view="top"><div class="vp-tag">Top</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+      <div class="vp" data-view="bottom"><div class="vp-tag">Bottom</div><canvas class="vp-canvas"></canvas><div class="vp-empty muted">empty</div></div>
+    </section>
+  </div>
+
+  <!-- ================= prompt bar ================= -->
+  <footer id="promptbar">
+    <div class="pb-row">
+      <label class="tp-label" for="director">Director</label>
+      <select id="director" class="input">
+        <option value="generate-view">Generate first view</option>
+        <option value="next-view">Generate next view of this object</option>
+        <option value="modify-view">Modify selected view</option>
+        <option value="texture-overlay">Create texture overlay</option>
+        <option value="blend-views">Blend views into one 3D model</option>
+      </select>
+      <span id="nextViewWrap" hidden>
+        <label class="tp-label" for="targetView">as</label>
+        <select id="targetView" class="input">
+          <option value="front">front</option>
+          <option value="back">back</option>
+          <option value="left">left</option>
+          <option value="right">right</option>
+          <option value="top">top</option>
+          <option value="bottom">bottom</option>
+        </select>
+      </span>
+      <label class="tp-label" for="quality">Quality</label>
+      <select id="quality" class="input">
+        <option value="draft">Draft (1K)</option>
+        <option value="standard" selected>Standard (2K)</option>
+        <option value="poster">Poster (4K)</option>
+      </select>
+      <span class="grow"></span>
+      <span class="muted small" id="destNote">Result → main window</span>
+    </div>
+    <div class="pb-row">
+      <textarea id="prompt" class="input" rows="2" placeholder="Describe what to generate or change… (Ctrl+Enter to send)"></textarea>
+      <button id="send" class="btn primary" type="button" disabled>Send</button>
+      <button id="sendToView" class="btn" type="button" disabled title="Put the result into the selected viewport">→ Viewport</button>
+    </div>
+    <div class="pb-row">
+      <span class="muted small" id="statusNote"></span>
+    </div>
+  </footer>
+</div>
+
+<!-- dialogs stack here -->
+<div class="overlay" id="overlay" hidden>
+  <!-- Generic confirm (required by util.js confirmDialog) -->
+  <div class="dialog" id="confirmDialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" hidden>
+    <h3 id="confirmTitle">Confirm</h3>
+    <div id="confirmBody"></div>
+    <div class="dlg-actions" id="confirmFoot"></div>
+  </div>
+</div>
+<div id="toasts"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
