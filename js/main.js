@@ -9,6 +9,7 @@ import { stage } from './stage.js';
 import { viewports } from './viewports.js';
 import { setup } from './setup.js';
 import { library, savePrompt } from './library.js';
+import { initParts } from './parts.js';
 
 export const state = {
   ai: { configured: false, mode: 'demo', model: '', detail: '', keyMask: '' },
@@ -322,6 +323,7 @@ async function boot() {
 
   /* stage ↔ viewports cross wiring */
   stage.onImage(() => refreshPromptButtons());
+  initParts();
   viewports.onSelect(v => { state.view = v; refreshPromptButtons(); });
   viewports.onChange(() => { markDirty(); refreshPromptButtons(); });
 

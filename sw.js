@@ -2,7 +2,7 @@
    API calls (/api/*) are never cached: they depend on live credentials and
    return generation results. */
 
-const CACHE = 'avatar-studio-shell-v7';
+const CACHE = 'avatar-studio-shell-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/storage.js',
   './js/ai.js',
   './js/stage.js',
+  './js/parts.js',
   './js/viewports.js',
   './js/setup.js',
   './js/library.js',

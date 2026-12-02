@@ -8,6 +8,9 @@ const view = { x: 0, y: 0, scale: 1, rot: 0 };   // pan offset, zoom, rotation
 const grid = { on: true, size: 96, snap: false, scaleNum: 1, scaleDen: 1 };
 let img = null;                                   // ImageBitmap or HTMLImageElement
 let listeners = { image: [] };
+/* active stage tool (e.g. part cutter). When set, it receives pointer input
+   instead of pan, and may draw an overlay on top of the image. */
+export const tool = { down: null, move: null, up: null, draw: null };
 
 function emit(name, ...args) { for (const f of listeners[name] || []) f(...args); }
 
@@ -51,6 +54,29 @@ export const stage = {
     $('#stageEmpty').style.display = '';
     emit('image');
     render();
+  },
+
+  source: () => img,
+
+  /* screen (CSS px, canvas-relative) → image pixel coords, honouring pan/zoom/rotate */
+  toImage(sx, sy) {
+    if (!img) return null;
+    const cx = view.x + (img.width * view.scale) / 2;
+    const cy = view.y + (img.height * view.scale) / 2;
+    const r = (-view.rot * Math.PI) / 180;
+    const dx = sx - cx, dy = sy - cy;
+    const ux = dx * Math.cos(r) - dy * Math.sin(r) + cx;
+    const uy = dx * Math.sin(r) + dy * Math.cos(r) + cy;
+    return { x: (ux - view.x) / view.scale, y: (uy - view.y) / view.scale };
+  },
+
+  /* image pixel coords → screen (CSS px) */
+  toScreen(ix, iy) {
+    const cx = view.x + (img.width * view.scale) / 2;
+    const cy = view.y + (img.height * view.scale) / 2;
+    const r = (view.rot * Math.PI) / 180;
+    const dx = view.x + ix * view.scale - cx, dy = view.y + iy * view.scale - cy;
+    return { x: dx * Math.cos(r) - dy * Math.sin(r) + cx, y: dx * Math.sin(r) + dy * Math.cos(r) + cy };
   },
 
   setGrid(next) {
@@ -102,6 +128,7 @@ export function render() {
     g.drawImage(img, view.x, view.y, img.width * view.scale, img.height * view.scale);
     g.restore();
   }
+  if (tool.draw) tool.draw(g);
 }
 
 function drawGrid(g, w, h) {
@@ -135,7 +162,17 @@ function initEvents() {
 
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+  const localPt = e => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
   canvas.addEventListener('pointerdown', e => {
+    if (tool.down) {
+      canvas.setPointerCapture(e.pointerId);
+      tool.down(localPt(e));
+      return;
+    }
     dragging = {
       id: e.pointerId,
       mode: e.button === 2 ? 'rotate' : 'pan',
@@ -146,6 +183,7 @@ function initEvents() {
   });
 
   canvas.addEventListener('pointermove', e => {
+    if (tool.move) { tool.move(localPt(e)); return; }
     if (!dragging || e.pointerId !== dragging.id) return;
     if (dragging.mode === 'pan') {
       view.x = dragging.vx + (e.clientX - dragging.x);
@@ -159,6 +197,7 @@ function initEvents() {
   });
 
   const endDrag = e => {
+    if (tool.up) tool.up(localPt(e));
     if (dragging && e.pointerId === dragging.id) dragging = null;
   };
   canvas.addEventListener('pointerup', endDrag);
