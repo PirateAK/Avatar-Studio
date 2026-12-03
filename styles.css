@@ -66,26 +66,39 @@ body {
 
 /* ---------------- workspace ---------------- */
 #workspace {
-  --tpw: 230px;
+  --tpw: 210px;
+  --bw: 270px;
+  --vw: 290px;
   display: grid;
-  grid-template-columns: var(--tpw) 5px 230px minmax(240px, 1fr) 300px;
+  grid-template-columns: var(--tpw) 5px var(--bw) minmax(240px, 1fr) var(--vw);
   min-height: 0;
 }
+#workspace.tools-closed { grid-template-columns: 28px 0 var(--bw) minmax(240px, 1fr) var(--vw); }
+#workspace.tools-closed #dragbar { visibility: hidden; pointer-events: none; }
 
 /* tool pane */
 #toolpane {
   background: var(--panel);
   border-right: 1px solid var(--line);
-  padding: 12px;
+  padding: 10px;
   overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
+.tp-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tp-title { font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
+#workspace.tools-closed #toolpane { padding: 6px 4px; overflow: hidden; gap: 0; }
+#workspace.tools-closed #toolpane > :not(.tp-head) { display: none; }
+#workspace.tools-closed .tp-head { flex-direction: column; }
+#workspace.tools-closed .tp-title { display: none; }
+.tp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .tp-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .tp-section { display: flex; flex-direction: column; gap: 6px; }
 .tp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.hints-off .hint { display: none !important; }
 
 /* drag bar between tool pane and main window */
 #dragbar {
@@ -142,7 +155,7 @@ body {
 .build-move-row .input { flex:1; min-width:0; }
 
 #buildOverlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-@media (max-width:1100px) { #workspace { grid-template-columns:var(--tpw) 5px 200px minmax(220px,1fr) 240px; } }
+@media (max-width:1100px) { #workspace { --tpw: 190px; --bw: 230px; --vw: 240px; } }
 
 /* viewports */
 #views {

@@ -328,6 +328,30 @@ async function boot() {
   bar.addEventListener('pointerup', endBar);
   bar.addEventListener('pointercancel', endBar);
 
+  /* collapse the tool pane to a slim strip; remembered per browser */
+  const ws = document.getElementById('workspace');
+  const toolBtn = $('#toolToggle');
+  const setTools = open => {
+    ws.classList.toggle('tools-closed', !open);
+    toolBtn.textContent = open ? '‹' : '›';
+    toolBtn.title = open ? 'Hide tools' : 'Show tools';
+    toolBtn.setAttribute('aria-expanded', String(open));
+    try { localStorage.setItem('as.tools', open ? 'open' : 'closed'); } catch { /* storage blocked */ }
+  };
+  toolBtn.addEventListener('click', () => setTools(ws.classList.contains('tools-closed')));
+  setTools(localStorage.getItem('as.tools') !== 'closed');
+
+  /* step hints on or off; remembered per browser */
+  const hintBtn = $('#hintToggle');
+  const setHints = on => {
+    document.body.classList.toggle('hints-off', !on);
+    hintBtn.textContent = on ? 'Hints on' : 'Hints off';
+    hintBtn.setAttribute('aria-pressed', String(on));
+    try { localStorage.setItem('as.hints', on ? 'on' : 'off'); } catch { /* storage blocked */ }
+  };
+  hintBtn.addEventListener('click', () => setHints(document.body.classList.contains('hints-off')));
+  setHints(localStorage.getItem('as.hints') !== 'off');
+
   /* stage ↔ viewports cross wiring */
   stage.onImage(() => refreshPromptButtons());
   initParts();

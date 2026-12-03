@@ -28,6 +28,10 @@
 
     <!-- ---- tool pane (left) ---- -->
     <aside id="toolpane">
+      <div class="tp-head">
+        <span class="tp-title">Tools</span>
+        <button id="toolToggle" class="btn tiny" type="button" aria-expanded="true" aria-controls="toolpane" title="Hide tools">‹</button>
+      </div>
       <div class="tp-section">
         <label class="tp-label">Grid sizer <span class="muted" id="gridPx">96 px</span></label>
         <input id="gridSize" type="range" min="16" max="256" step="4" value="96" aria-label="Grid cell size in pixels">
@@ -46,17 +50,19 @@
 
       <div class="tp-section">
         <div class="tp-label">Project</div>
-        <button class="btn wide" type="button" data-act="file-open">Open…</button>
-        <button class="btn wide" type="button" data-act="file-save">Save</button>
-        <button class="btn wide" type="button" data-act="file-saveas">Save As…</button>
-        <button class="btn wide" type="button" data-act="file-savedraft">Save Draft</button>
+        <div class="tp-grid">
+          <button class="btn" type="button" data-act="file-open">Open…</button>
+          <button class="btn" type="button" data-act="file-save">Save</button>
+          <button class="btn" type="button" data-act="file-saveas">Save As…</button>
+          <button class="btn" type="button" data-act="file-savedraft">Draft</button>
+        </div>
       </div>
 
       <div class="tp-section">
         <div class="tp-label">Part cutter</div>
         <button id="partToggle" class="btn wide" type="button">Start part cutter</button>
         <input id="partName" class="input" type="text" placeholder="Part name, e.g. left tentacle" disabled>
-        <div class="muted tiny" id="partHint" hidden>Drag a box around the part. Click inside it to place the joint, then drag out to size the connector ring.</div>
+        <div class="muted tiny hint" id="partHint" hidden>Drag a box around the part. Click inside it to place the joint, then drag out to size the connector ring.</div>
         <select id="partTier" class="input" disabled>
           <option value="green">Green · 3 hits</option>
           <option value="amber">Amber · 6 hits</option>
@@ -69,7 +75,7 @@
         <div class="tp-label">Attachment sockets</div>
         <button id="socketToggle" class="btn wide" type="button" disabled>Start socket tool</button>
         <div class="muted tiny" id="socketInfo">Select a side view first.</div>
-        <div class="muted tiny" id="socketHint" hidden>Click empty space to add a socket, then drag to size its ring. Click a ring to select it, drag to move it.</div>
+        <div class="muted tiny hint" id="socketHint" hidden>Click empty space to add a socket, then drag to size its ring. Click a ring to select it, drag to move it.</div>
         <button id="socketDelete" class="btn wide" type="button" disabled>Delete selected socket</button>
       </div>
 
@@ -86,16 +92,19 @@
     <aside id="buildpane" aria-label="Build as Beast">
       <div class="build-pane-head">
         <div><div class="build-kicker">ASSEMBLY BAY</div><div class="build-title">Build as Beast</div></div>
-        <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
+        <div class="tp-row">
+          <button id="hintToggle" class="btn tiny" type="button" aria-pressed="true" title="Show or hide the step hints">Hints on</button>
+          <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
+        </div>
       </div>
       <div class="build-view-label" id="buildViewLabel">Select a side view</div>
-      <div id="buildSteps" class="build-steps" aria-live="polite"></div>
+      <div id="buildSteps" class="build-steps hint" aria-live="polite"></div>
       <label class="tp-label" for="buildTierFilter">Filter by strength</label>
       <select id="buildTierFilter" class="input">
         <option value="all">All tiers</option><option value="green">Green · 3 hits</option>
         <option value="amber">Amber · 6 hits</option><option value="red">Red · 10 hits</option>
       </select>
-      <div id="buildHint" class="build-hint">Choose a saved part, then click an open socket in the main view.</div>
+      <div id="buildHint" class="build-hint hint">Choose a saved part, then click an open socket in the main view.</div>
       <button id="buildCancel" class="btn wide" type="button" disabled>Cancel part selection</button>
       <button id="buildShowView" class="btn wide" type="button" disabled>Show selected view in main</button>
       <div id="buildPartList" class="build-part-list" aria-label="Saved parts"></div>
@@ -194,9 +203,6 @@
       <button id="clearStage" class="btn" type="button" disabled title="Clear the main window image">Clear main</button>
       <button id="clearView" class="btn" type="button" disabled title="Clear the selected viewport">Clear viewport</button>
       <button id="savePrompt" class="btn" type="button" disabled title="Save this prompt with a thumbnail of the main window image">Save prompt</button>
-    </div>
-    <div class="pb-row">
-      <span class="muted small" id="statusNote"></span>
     </div>
     <div class="pb-row">
       <span class="muted small" id="statusNote"></span>
