@@ -16,6 +16,13 @@ const st = {
   drag: null,     // 'cut' | 'ring' | null
 };
 
+/* Strength tiers. Hits are how many strikes detach the part in the arena. */
+export const TIERS = {
+  green: { label: 'Green', hits: 3 },
+  amber: { label: 'Amber', hits: 6 },
+  red: { label: 'Red', hits: 10 },
+};
+
 const toImg = sp => stage.toImage(sp.x, sp.y);
 const toScr = p => stage.toScreen(p.x, p.y);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -118,17 +125,19 @@ async function savePart() {
   if (w < 4 || h < 4) { toast('Cut area is too small.', 'err'); return; }
 
   const name = $('#partName').value.trim() || 'part';
+  const tier = $('#partTier').value in TIERS ? $('#partTier').value : 'green';
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   c.getContext('2d').drawImage(src, x, y, w, h, 0, 0, w, h);
 
   await storage.put('library', {
     id: `part-${Date.now()}`, kind: 'part', name,
+    tier, hits: TIERS[tier].hits,
     dataUrl: c.toDataURL('image/png'),
     joint: { x: st.joint.x - x, y: st.joint.y - y },
     radius: st.radius, width: w, height: h, at: Date.now(),
   });
-  toast(`Part “${name}” saved to the library.`, 'ok');
+  toast(`Part “${name}” (${TIERS[tier].label}, ${TIERS[tier].hits} hits) saved to the library.`, 'ok');
   reset();
 }
 
@@ -139,6 +148,7 @@ function setActive(on) {
   tool.up = on ? onUp : null;
   tool.draw = on ? draw : null;
   $('#partName').disabled = !on;
+  $('#partTier').disabled = !on;
   $('#partToggle').textContent = on ? 'Stop part cutter' : 'Start part cutter';
   $('#partHint').hidden = !on;
   if (!on) reset();

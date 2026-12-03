@@ -33,7 +33,9 @@ async function renderList(state, dlg) {
     ...(recs.length ? recs.map(r => el('div', { class: 'tp-row', style: 'border-bottom:1px solid var(--line);padding:6px 0' },
       el('img', { src: r.dataUrl, style: 'width:64px;height:48px;object-fit:contain;background:#000;border-radius:4px' }),
       el('div', { style: 'flex:1;min-width:0' },
-        el('div', { text: `${r.kind} · ${r.name}` }),
+        el('div', { text: r.kind === 'part' && r.tier
+          ? `part · ${r.name} · ${r.tier} · ${r.hits} hits`
+          : `${r.kind} · ${r.name}` }),
         el('div', { class: 'muted tiny', text: new Date(r.at || 0).toLocaleString() })),
       r.kind === 'prompt'
         ? el('button', { class: 'btn tiny', type: 'button', text: 'Load prompt', onclick: () => {
