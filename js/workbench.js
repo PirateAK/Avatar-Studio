@@ -27,6 +27,13 @@ export function initWorkbench(state) {
 
   $('#wbClearSide').addEventListener('click', () => $('#clearView')?.click());
 
+  // Showing the side in the main window ends the side-selection step:
+  // fold the side group away so the working panel gets the room.
+  $('#buildShowView')?.addEventListener('click', () => {
+    const group = $('#sideGroup');
+    if (group) group.open = false;
+  });
+
   // Starting a cutter tool should reveal the cutter panel.
   $('#partToggle').addEventListener('click', () => setWorkbenchMode('cutter'));
   $('#socketToggle').addEventListener('click', () => setWorkbenchMode('cutter'));
@@ -56,6 +63,12 @@ export function setWorkbenchMode(m) {
 
 function renderSides() {
   const current = viewports.selected();
+  const summary = $('#sideSummary');
+  if (summary) {
+    const rec = current ? viewports.record(current) : null;
+    const name = current ? current.charAt(0).toUpperCase() + current.slice(1) : 'none';
+    summary.textContent = current ? `${name} · ${rec ? 'filled' : 'empty'}` : name;
+  }
   for (const v of SIDES) {
     const btn = document.querySelector(`.wb-side[data-side="${v}"]`);
     if (!btn) continue;

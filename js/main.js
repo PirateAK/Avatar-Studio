@@ -329,7 +329,9 @@ async function boot() {
   bar.addEventListener('pointerup', endBar);
   bar.addEventListener('pointercancel', endBar);
 
-  /* collapse the tool pane to a slim strip; remembered per browser */
+  /* collapse the tool pane to a slim strip; remembered per browser.
+     Defaults to tucked away on the Build screen — the workbench is the
+     work surface there and grid/project controls are rarely needed. */
   const ws = document.getElementById('workspace');
   const toolBtn = $('#toolToggle');
   const setTools = open => {
@@ -340,7 +342,7 @@ async function boot() {
     try { localStorage.setItem('as.tools', open ? 'open' : 'closed'); } catch { /* storage blocked */ }
   };
   toolBtn.addEventListener('click', () => setTools(ws.classList.contains('tools-closed')));
-  setTools(localStorage.getItem('as.tools') !== 'closed');
+  setTools(localStorage.getItem('as.tools') === 'open');
 
   /* step hints on or off; remembered per browser */
   const hintBtn = $('#hintToggle');

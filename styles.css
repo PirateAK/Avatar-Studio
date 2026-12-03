@@ -158,6 +158,23 @@ body {
 .wb-side-actions { display:flex; gap:4px; }
 .wb-side-actions .btn { flex:1 1 0; min-width:0; padding-left:4px; padding-right:4px; }
 .wb-side-actions .btn:disabled { opacity:.5; }
+/* collapsible groups inside the build pane */
+.wb-group { flex:0 0 auto; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-2); }
+.wb-group[open] { padding-bottom:8px; }
+.wb-group-title { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; color:var(--text); font-size:11px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; cursor:pointer; user-select:none; list-style:none; }
+.wb-group-title::-webkit-details-marker { display:none; }
+.wb-group-title::before { content:''; width:0; height:0; margin-right:2px; border-left:4px solid var(--muted); border-top:3px solid transparent; border-bottom:3px solid transparent; transition:transform .15s ease; }
+.wb-group[open] > .wb-group-title::before { transform:rotate(90deg); }
+.wb-group-title:hover { color:var(--accent); }
+.wb-group-value { color:var(--muted); font-size:10px; font-weight:600; letter-spacing:.3px; text-transform:none; }
+.wb-group .wb-sides, .wb-group .wb-side-actions, .wb-group .build-view-label { margin:0 8px; }
+.wb-group .wb-sides { margin-bottom:6px; }
+.wb-group .wb-side-actions + .build-view-label { margin-top:6px; }
+.wb-group .build-move-row { margin-left:8px; margin-right:8px; }
+.wb-group .build-attached-list { margin-left:8px; margin-right:8px; }
+/* a group that is also an attached section: the group frame replaces the section chrome */
+.wb-group.build-attached-section { border-top:1px solid var(--line); padding-top:0; max-height:none; }
+.wb-group.build-attached-section[open] { padding-bottom:8px; }
 .wb-modes { display:flex; width:100%; }
 .wb-modes .seg-btn { flex:1; padding:4px 6px; }
 .wb-panel { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:9px; overflow:auto; }

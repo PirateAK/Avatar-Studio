@@ -77,6 +77,8 @@
           <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
         </div>
       </div>
+      <details id="sideGroup" class="wb-group" open>
+        <summary class="wb-group-title"><span>Side</span> <span id="sideSummary" class="wb-group-value">none</span></summary>
       <div class="wb-sides" role="group" aria-label="Sides">
         <button class="wb-side" type="button" data-side="front"><img class="wb-side-img" alt=""><span class="wb-side-name">Front</span></button>
         <button class="wb-side" type="button" data-side="back"><img class="wb-side-img" alt=""><span class="wb-side-name">Back</span></button>
@@ -91,6 +93,7 @@
         <button id="wbClearSide" class="btn tiny" type="button" title="Clear the selected side">Clear</button>
       </div>
       <div class="build-view-label" id="buildViewLabel">Select a side view</div>
+      </details>
       <div id="buildSteps" class="build-steps hint" aria-live="polite"></div>
       <div class="seg wb-modes" role="tablist" aria-label="Workbench mode">
         <button class="seg-btn is-on" type="button" role="tab" data-mode="build" aria-selected="true">Parts</button>
@@ -115,8 +118,8 @@
         <div class="build-attached-title">Angle on this side</div>
         <div id="buildAngles" class="build-attached-list"></div>
       </div>
-      <div class="build-attached-section">
-        <div class="build-attached-title">Train moves</div>
+      <details id="trainGroup" class="wb-group build-attached-section">
+        <summary class="wb-group-title"><span>Train moves</span></summary>
         <div class="build-move-row">
           <select id="buildMoveSelect" class="input" aria-label="Move"></select>
           <button id="buildMoveNew" class="btn tiny" type="button">New</button>
@@ -131,7 +134,7 @@
           <button id="buildPoseAdd" class="btn tiny" type="button" disabled>Add pose</button>
           <button id="buildPlay" class="btn tiny" type="button" disabled>Play</button>
         </div>
-      </div>
+      </details>
       </div>
 
       <div class="wb-panel" data-panel="cutter" hidden>
