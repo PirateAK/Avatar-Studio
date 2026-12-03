@@ -37,6 +37,13 @@ async function renderList(state, dlg) {
           ? `part · ${r.name} · ${r.tier} · ${r.hits} hits`
           : `${r.kind} · ${r.name}` }),
         el('div', { class: 'muted tiny', text: new Date(r.at || 0).toLocaleString() })),
+      r.kind === 'texture'
+        ? el('button', { class: 'btn tiny', type: 'button', text: 'To main window', onclick: () => {
+            dlg.close();
+            stage.setImage(r.dataUrl);
+            toast(`“${r.name}” placed in the main window.`, 'ok');
+          } })
+        : null,
       r.kind === 'prompt'
         ? el('button', { class: 'btn tiny', type: 'button', text: 'Load prompt', onclick: () => {
             dlg.close();

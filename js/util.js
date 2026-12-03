@@ -66,6 +66,8 @@ export function toast(message, type = 'info', actions = null, timeout = 5200) {
 
 /* ---------------------------------------------------------------- dialogs */
 const stack = [];
+/* one paint counter for static and dynamic dialogs, so the newest always wins */
+let zTop = 100;
 const overlay = () => $('#overlay');
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -79,7 +81,7 @@ export function showDialog(id, opts = {}) {
   /* all dialogs share one overlay grid cell (.overlay > .dialog), so stacked
      dialogs need an explicit paint order: the top of the stack must cover the
      dialogs under it (confirm over the manager, editor over the manager) */
-  dlg.style.zIndex = String(101 + stack.indexOf(dlg));
+  dlg.style.zIndex = String(++zTop);
   overlay().hidden = false;
   dlg.hidden = false;
   const first = dlg.querySelector('[data-autofocus]') || dlg.querySelector(FOCUSABLE);
@@ -129,8 +131,7 @@ export function openDialog(node) {
   node.classList.add('dialog');
   node.hidden = false;
   node._returnFocus = document.activeElement;
-  const openCount = [...ov.querySelectorAll('.dialog:not([hidden])')].length;
-  node.style.zIndex = String(101 + openCount);
+  node.style.zIndex = String(++zTop);
   ov.append(node);
   ov.hidden = false;
   const handle = {
