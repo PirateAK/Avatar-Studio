@@ -32,6 +32,19 @@ body {
   grid-template-rows: auto 1fr auto;
 }
 
+/* ---------------- screens: Arena (main) and Build ---------------- */
+.seg { display:inline-flex; gap:2px; padding:2px; border:1px solid var(--line); border-radius:999px; }
+.seg-btn { background:none; border:0; color:var(--muted); font:inherit; padding:4px 14px; border-radius:999px; cursor:pointer; }
+.seg-btn:hover { color:var(--text); }
+.seg-btn.is-on { background:var(--panel-2); color:var(--text); }
+#workspace[hidden], #promptbar[hidden], #arena[hidden] { display:none !important; }
+#arena { display:grid; grid-template-rows:auto 1fr; min-height:0; background:#14161a; }
+.arena-bar { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.arena-kicker { font-size:11px; letter-spacing:.14em; color:var(--muted); margin-right:6px; }
+.arena-bar .input { min-width:0; width:auto; }
+.arena-stage { position:relative; min-height:0; overflow:hidden; }
+.arena-canvas { display:block; width:100%; height:100%; }
+
 /* ---------------- top bar ---------------- */
 #topbar {
   display: flex;

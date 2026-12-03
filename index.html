@@ -13,6 +13,10 @@
   <!-- ================= top bar ================= -->
   <header id="topbar">
     <strong class="brand">Avatar Studio</strong>
+    <div class="seg" role="tablist" aria-label="Screen">
+      <button class="seg-btn" type="button" role="tab" data-screen="arena" aria-selected="false">Arena</button>
+      <button class="seg-btn is-on" type="button" role="tab" data-screen="build" aria-selected="true">Build</button>
+    </div>
     <span class="muted small" id="aiBadge" data-act="open-setup">AI: checking…</span>
     <span class="grow"></span>
     <button class="btn" type="button" data-act="open-setup">Setup</button>
@@ -135,6 +139,22 @@
     </section>
   </div>
 
+  <!-- ================= arena (main game screen) ================= -->
+  <section id="arena" aria-label="Arena" hidden>
+    <div class="arena-bar">
+      <div class="arena-kicker">ARENA</div>
+      <label class="tp-label" for="arenaView">Side</label>
+      <select id="arenaView" class="input"></select>
+      <label class="tp-label" for="arenaMove">Move</label>
+      <select id="arenaMove" class="input" aria-label="Move"></select>
+      <button id="arenaPlay" class="btn" type="button" disabled>Play</button>
+      <button id="arenaRest" class="btn" type="button">Rest</button>
+      <span class="grow"></span>
+      <span id="arenaNote" class="muted small"></span>
+    </div>
+    <div id="arenaStage" class="arena-stage"></div>
+  </section>
+
   <!-- ================= prompt bar ================= -->
   <footer id="promptbar">
     <div class="pb-row">
@@ -173,6 +193,9 @@
       <button id="clearStage" class="btn" type="button" disabled title="Clear the main window image">Clear main</button>
       <button id="clearView" class="btn" type="button" disabled title="Clear the selected viewport">Clear viewport</button>
       <button id="savePrompt" class="btn" type="button" disabled title="Save this prompt with a thumbnail of the main window image">Save prompt</button>
+    </div>
+    <div class="pb-row">
+      <span class="muted small" id="statusNote"></span>
     </div>
     <div class="pb-row">
       <span class="muted small" id="statusNote"></span>

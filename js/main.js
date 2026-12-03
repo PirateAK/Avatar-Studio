@@ -12,6 +12,7 @@ import { library, savePrompt } from './library.js';
 import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
+import { initArena } from './arena.js';
 
 export const state = {
   ai: { configured: false, mode: 'demo', model: '', detail: '', keyMask: '' },
@@ -335,6 +336,7 @@ async function boot() {
     onChange: () => { markDirty(); sockets.refresh(); },
   });
   initAssembly({ getView: () => state.view, onChange: markDirty });
+  initArena();
   viewports.onSelect(v => { state.view = v; refreshPromptButtons(); sockets.refresh(); assembly.refresh(); });
   viewports.onChange(() => { markDirty(); refreshPromptButtons(); });
 
