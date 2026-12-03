@@ -6,7 +6,13 @@
    when every attached part is gone. */
 
 export const ROUND_PICKS = 3;       // moves a fighter orders for each round
-export const MAX_ROUNDS = 3;        // match ends after this many rounds, or earlier on core loss
+export const MAX_ROUNDS = 3;        // default match length, or earlier on core loss
+// Difficulty sets how many rounds the match runs and how many moves the NPC orders each round.
+export const DIFFICULTIES = {
+  easy: { label: 'Easy', rounds: 3, npcPicks: 2 },
+  standard: { label: 'Standard', rounds: 3, npcPicks: 3 },
+  hard: { label: 'Hard', rounds: 5, npcPicks: 3 },
+};
 export const TIER_HITS = { green: 3, amber: 6, red: 10 };
 export const ATTACK_AMPLITUDE = 10; // degrees a part must swing in a move to count as attacking
 export const HIT_COOLDOWN_MS = 600;  // same attacker part cannot hit the same target part again this soon

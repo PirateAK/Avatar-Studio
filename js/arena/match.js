@@ -100,7 +100,8 @@ function applyPose(F, now) {
 }
 
 /** Build both fighters. Returns null with a reason when a beast cannot fight. */
-export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB = 'Beast B') {
+export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB = 'Beast B', difficulty = 'standard') {
+  const level = R.DIFFICULTIES[difficulty] || R.DIFFICULTIES.standard;
   const sideA = beastA.views?.right ? 'right' : beastA.views?.left ? 'left' : null;
   const sideB = beastB.views?.left ? 'left' : beastB.views?.right ? 'right' : null;
   if (!sideA || !sideB) return { error: 'Both beasts need a Left or Right side filled.' };
@@ -126,6 +127,7 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
   const cooldowns = new Map();
   const match = {
     A, B, width, height: maxH, status: 'running', phase: 'pick', round: 1, winner: null, reason: '',
+    difficulty: level.label, maxRounds: level.rounds,
     hits: 0, detached: 0, pending: null,
     /** Player's pool: move ids that may be picked. */
     setPool(ids) { A.pool = ids.slice(); },
@@ -147,7 +149,7 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
           beginRound(now, match.pending);
           match.pending = null;
         }
-        match.reason = `Round ${match.round} of ${R.MAX_ROUNDS} · pick your moves`;
+        match.reason = `Round ${match.round} of ${match.maxRounds} · pick your moves`;
         return match.reason;
       }
       for (const F of [A, B]) { advanceQueue(F, now); applyPose(F, now); }
@@ -159,12 +161,12 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
         return endMatch(lostA && lostB ? 'draw' : lostA ? 'b' : 'a', summary());
       }
       if (roundDone(A) && roundDone(B)) {
-        if (match.round >= R.MAX_ROUNDS) {
-          return endMatch(R.standingResult(A.fighter, B.fighter), summary(), 'after 3 rounds');
+        if (match.round >= match.maxRounds) {
+          return endMatch(R.standingResult(A.fighter, B.fighter), summary(), `after ${match.maxRounds} rounds`);
         }
         match.round += 1;
         match.phase = 'pick';
-        match.reason = `Round ${match.round} of ${R.MAX_ROUNDS} · pick your moves`;
+        match.reason = `Round ${match.round} of ${match.maxRounds} · pick your moves`;
         return match.reason;
       }
       match.reason = `Round ${match.round} · ${A.name} ${R.remainingParts(A.fighter)} parts · ${B.name} ${R.remainingParts(B.fighter)} parts`;
@@ -180,9 +182,9 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
   };
 
   function beginRound(now, playerMoves) {
-    // NPC picks its own moves at random from its pool, up to ROUND_PICKS
+    // NPC picks its own moves at random from its pool; difficulty sets how many
     const npcPool = B.moves.filter(m => B.pool.includes(m.id));
-    const npcMoves = shuffle(npcPool.length ? npcPool : B.moves).slice(0, R.ROUND_PICKS);
+    const npcMoves = shuffle(npcPool.length ? npcPool : B.moves).slice(0, level.npcPicks);
     setQueue(A, playerMoves, now);
     setQueue(B, npcMoves, now);
     match.phase = 'play';

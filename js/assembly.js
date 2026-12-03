@@ -1,7 +1,7 @@
 /* assembly.js — attach saved cut-outs to sockets for the selected side.
    Parts are snapshots inside the project build record so later Library edits
    or deletion cannot silently change an assembled beast. */
-import { $, el, toast } from './util.js';
+import { $, el, toast, confirmDialog } from './util.js';
 import { storage } from './storage.js';
 import { stage } from './stage.js';
 import { viewports } from './viewports.js';
@@ -183,11 +183,18 @@ function renderPoses() {
   sel.replaceChildren(...moves.map(m => el('option', { value: m.id, text: `${m.name} (${m.poses.length})` })));
   sel.value = st.move || '';
   const m = currentMove(), host = $('#buildPoseList'); host.replaceChildren();
+  const nameIn = $('#buildMoveName'), status = $('#buildMoveStatus');
+  if (nameIn) { nameIn.disabled = !m; nameIn.value = m?.name || ''; }
+  if (status) status.textContent = !m ? '' : m.poses.length >= 2
+    ? `Fight-ready · ${m.poses.length} poses`
+    : `Needs ${2 - m.poses.length} more pose${m.poses.length === 1 ? '' : 's'} to fight`;
   if (!m) host.append(el('div', { class: 'muted tiny', text: 'Create a move to start posing.' }));
   else if (!m.poses.length) host.append(el('div', { class: 'muted tiny', text: 'No poses yet. Set angles, then add a pose.' }));
   m?.poses.forEach((p, i) => host.append(el('div', { class: 'attached-row' },
     el('span', { class: 'attached-name', text: `Pose ${i + 1}` }),
     el('button', { class: 'btn tiny', type: 'button', text: 'Set', onclick: () => { stopPlayback(); applyPose(p); } }),
+    el('button', { class: 'btn tiny', type: 'button', text: 'Update', title: 'Replace this pose with the current angles',
+      onclick: () => { stopPlayback(); p.angles = captureAngles(); ctx.onChange(); renderPoses(); toast(`Pose ${i + 1} updated.`); } }),
     el('button', { class: 'btn tiny', type: 'button', text: 'Remove', onclick: () => { stopPlayback(); m.poses.splice(i, 1); ctx.onChange(); renderPoses(); } }))));
   $('#buildMoveDelete').disabled = !m;
   $('#buildPoseAdd').disabled = !m || m.poses.length >= MAX_POSES || !allAttachments().length;
@@ -222,7 +229,8 @@ export function initAssembly(callbacks){
   $('#buildCancel').addEventListener('click',cancelSelection);
   $('#buildMoveNew').addEventListener('click',()=>{stopPlayback();const m=newMove(`Move ${moves.length+1}`);moves.push(m);st.move=m.id;ctx.onChange();renderPoses();});
   $('#buildMoveSelect').addEventListener('change',e=>{stopPlayback();st.move=e.target.value;renderPoses();});
-  $('#buildMoveDelete').addEventListener('click',()=>{stopPlayback();const i=moves.findIndex(m=>m.id===st.move);if(i>=0)moves.splice(i,1);ctx.onChange();renderPoses();});
+  $('#buildMoveDelete').addEventListener('click',async()=>{const m=currentMove();if(!m)return;if(!await confirmDialog({title:'Delete move?',body:`Delete “${m.name}” and its ${m.poses.length} pose${m.poses.length===1?'':'s'}? Matches will no longer use it.`,buttons:[{label:'Cancel',value:false},{label:'Delete',value:true,kind:'btn-primary'}]}))return;stopPlayback();const i=moves.indexOf(m);if(i>=0)moves.splice(i,1);st.move=moves[0]?.id||null;ctx.onChange();renderPoses();});
+  $('#buildMoveName').addEventListener('change',e=>{const m=currentMove();if(!m)return;const name=e.target.value.trim();if(!name){e.target.value=m.name;return;}m.name=name;ctx.onChange();renderPoses();});
   $('#buildPoseAdd').addEventListener('click',()=>{const m=currentMove();if(!m)return;stopPlayback();m.poses.push(makePose(captureAngles()));ctx.onChange();renderPoses();});
   $('#buildPlay').addEventListener('click',togglePlay);
   $('#buildShowView').addEventListener('click',async()=>{const rec=currentRecord();if(rec?.dataUrl)await stage.setImage(rec.dataUrl);});

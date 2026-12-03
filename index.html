@@ -116,11 +116,15 @@
         <div id="buildAngles" class="build-attached-list"></div>
       </div>
       <div class="build-attached-section">
-        <div class="build-attached-title">Moves</div>
+        <div class="build-attached-title">Train moves</div>
         <div class="build-move-row">
           <select id="buildMoveSelect" class="input" aria-label="Move"></select>
           <button id="buildMoveNew" class="btn tiny" type="button">New</button>
           <button id="buildMoveDelete" class="btn tiny" type="button" disabled>Delete</button>
+        </div>
+        <div class="build-move-row">
+          <input id="buildMoveName" class="input" type="text" maxlength="24" aria-label="Move name" placeholder="Move name" disabled>
+          <span id="buildMoveStatus" class="muted tiny"></span>
         </div>
         <div id="buildPoseList" class="build-attached-list"></div>
         <div class="build-move-row">
@@ -191,6 +195,12 @@
       <select id="fightA" class="input" aria-label="Your fighter"></select>
       <label class="tp-label" for="fightB">Opponent</label>
       <select id="fightB" class="input" aria-label="Opponent fighter"></select>
+      <label class="tp-label" for="fightLevel">Difficulty</label>
+      <select id="fightLevel" class="input" aria-label="Difficulty">
+        <option value="easy">Easy · 3 rounds</option>
+        <option value="standard" selected>Standard · 3 rounds</option>
+        <option value="hard">Hard · 5 rounds</option>
+      </select>
       <button id="fightStart" class="btn" type="button" disabled>Start match</button>
       <span class="grow"></span>
       <span id="arenaNote" class="muted small"></span>

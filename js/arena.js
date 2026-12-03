@@ -128,7 +128,7 @@ function renderPick() {
   host.hidden = false;
   if (m.phase !== 'pick') {
     host.replaceChildren(el('div', { class: 'mp-row' },
-      el('span', { class: 'muted small', text: `Round ${m.round} of 3 in progress.` })));
+      el('span', { class: 'muted small', text: `Round ${m.round} of ${m.maxRounds} in progress.` })));
     return;
   }
   const moves = m.A.moves, pool = new Set(m.A.pool);
@@ -196,7 +196,7 @@ async function startMatch() {
   st.matchBusy = true; say('Loading beasts…');
   try {
     clearRig();
-    const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name);
+    const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name, $('#fightLevel').value);
     if (built.error) { say(built.error); return; }
     st.match = built;
     bodyW = built.match.width; bodyH = built.match.height;
@@ -285,7 +285,8 @@ export const arenaState = () => ({
   playing: st.playing,
   move: st.move,
   match: st.match ? {
-    status: st.match.match.status, phase: st.match.match.phase, round: st.match.match.round,
+    status: st.match.match.status, phase: st.match.match.phase, round: st.match.match.round, maxRounds: st.match.match.maxRounds,
+    difficulty: st.match.match.difficulty,
     pool: st.match.match.A.pool.slice(), hits: st.match.match.hits, detached: st.match.match.detached, winner: st.match.match.winner,
   } : null,
 });
