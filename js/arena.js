@@ -11,15 +11,11 @@ import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
 import { samplePose } from './poses.js';
 import { buildMatch } from './arena/match.js';
+import { createEconomy, claimDaily, levelForXp, maxWager, validateWager, addXp, settleWager, XP_REWARDS } from './arena/economy.js';
 
 const DEG = Math.PI / 180;
 const VIEWS = ['left', 'right', 'front', 'back'];
 const loader = new THREE.TextureLoader();
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '' };
-const pick = { ids: [] };   // the player's ordered picks for the current round
-let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
-let recorder = null, captureStream = null, recordingChunks = [], recordSaving = false;
-
 const say = msg => { if (note) note.textContent = msg; };
 const texture = dataUrl => loader.loadAsync(dataUrl).then(t => { t.colorSpace = THREE.SRGBColorSpace; return t; });
 const plane = (tex, w, h, x, y, z) => {
@@ -27,6 +23,70 @@ const plane = (tex, w, h, x, y, z) => {
   m.position.set(x, y, z); return m;
 };
 const currentMove = () => st.snap?.moves?.find(m => m.id === st.move) || null;
+const pick = { ids: [] };   // the player's ordered picks for the current round
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '' };
+let wallet = createEconomy(), economyReady = false;
+let activeBeast = null, activeStake = 0, settled = false, settlementPromise = null, resultText = '';
+let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
+let recorder = null, captureStream = null, recordingChunks = [], recordSaving = false;
+
+const localDate = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const beastXp = rec => Math.max(0, Number(rec?.xp) || 0);
+const beastLevel = rec => levelForXp(beastXp(rec));
+async function persistWallet() {
+  await storage.put('session', { id: 'economy', tokens: wallet.tokens, streak: wallet.streak, lastClaim: wallet.lastClaim });
+}
+async function loadEconomy() {
+  const saved = await storage.get('session', 'economy');
+  wallet = saved ? { ...createEconomy(), ...saved, xp: 0 } : createEconomy();
+  if (!saved) await persistWallet();
+  economyReady = true;
+  await updateEconomyUI();
+}
+async function updateEconomyUI() {
+  const balance = $('#tokenBalance');
+  if (balance) balance.textContent = `Tokens: ${wallet.tokens}`;
+  const todayClaimed = wallet.lastClaim === localDate();
+  const claim = $('#dailyClaim');
+  if (claim) {
+    claim.disabled = !economyReady || todayClaimed;
+    claim.textContent = todayClaimed ? `Claimed · streak ${wallet.streak}d` : 'Claim daily +20';
+  }
+  const beasts = await libraryBeasts();
+  const selected = beasts.find(r => r.id === $('#fightA')?.value);
+  const level = beastLevel(selected);
+  const label = $('#beastLevelLabel');
+  if (label) label.textContent = selected ? `Lv ${level} · ${beastXp(selected)} XP` : '';
+  const limit = $('#wagerLimit');
+  if (limit) limit.textContent = selected ? `Max ${maxWager(level)}` : '';
+  const input = $('#fightWager');
+  if (input) input.max = String(maxWager(level));
+  const start = $('#fightStart');
+  if (start) {
+    if (st.match) start.disabled = st.match.match.status === 'over' && !settled;
+    else start.disabled = st.matchBusy || !selected || beasts.length < 2 || wallet.tokens <= 0 || !!validateWager(Number(input?.value), level, wallet.tokens);
+  }
+}
+async function dailyClaim() {
+  const result = claimDaily(wallet, localDate());
+  if (!result.claimed) return;
+  wallet = result.state;
+  await persistWallet();
+  await updateEconomyUI();
+  say(`Daily claim: +${result.awarded} tokens${result.bonus ? ` (includes +${result.bonus} streak bonus)` : ''} · ${result.streak}-day streak`);
+}
+function showWagerError(code) {
+  const messages = {
+    invalid_stake: 'Enter a whole-number wager of at least 1 token.',
+    exceeds_cap: 'That wager exceeds this beast level’s limit.',
+    insufficient_funds: 'Not enough tokens for that wager.',
+  };
+  if (code) say(messages[code] || 'Wager unavailable.');
+}
+
 
 function clearRig() {
   if (!rig) return;
@@ -107,7 +167,12 @@ function frame(now) {
       if (m.phase === 'pick') pick.ids = [];
       renderPick();
     }
-    say(m.tick(now));
+    say(`${m.tick(now)}${resultText ? ` · ${resultText}` : ''}`);
+  if (m.status === 'over') {
+      $('#fightStart').textContent = settled ? 'New match' : 'Settling…';
+      $('#fightStart').disabled = !settled;
+      if (!settled) settleCurrentMatch();
+    }
     updateRecordControl();
     renderer.render(scene, camera);
     return;
@@ -187,21 +252,36 @@ async function refreshFighters() {
   if (beasts.length > 1) b.value = beasts[1].id;
   if (beasts.some(r => r.id === keepB)) b.value = keepB;
   $('#fightStart').disabled = !beasts.length;
+  await updateEconomyUI();
 }
 
 async function startMatch() {
-  if (st.matchBusy || !renderer) return;
-  const beasts = await libraryBeasts();
-  const ra = beasts.find(r => r.id === $('#fightA').value), rb = beasts.find(r => r.id === $('#fightB').value);
-  if (!ra || !rb) { say('Pick two beasts from the Library.'); return; }
-  stopMatch(false);
-  st.matchBusy = true; say('Loading beasts…');
+  if (st.matchBusy || !renderer || st.match) return;
+  st.matchBusy = true;
+  let stakeDebited = false;
   try {
+    const beasts = await libraryBeasts();
+    const ra = beasts.find(r => r.id === $('#fightA').value), rb = beasts.find(r => r.id === $('#fightB').value);
+    if (!ra || !rb) { say('Pick two beasts from the Library.'); return; }
+    const level = beastLevel(ra), stake = Number($('#fightWager').value);
+    const wagerError = validateWager(stake, level, wallet.tokens);
+    if (wagerError) { showWagerError(wagerError); await updateEconomyUI(); return; }
+    activeBeast = ra;
+    activeStake = stake;
+    settled = false;
+    resultText = '';
+    await updateEconomyUI();
+    say(`Wager locked: ${stake} tokens · loading beasts…`);
     clearRig();
     const recordStatus = $('#arenaRecordStatus');
     if (recordStatus) { recordStatus.textContent = ''; delete recordStatus.dataset.keep; }
     const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name, $('#fightLevel').value);
-    if (built.error) { say(built.error); return; }
+    if (built.error) {
+      activeBeast = null; activeStake = 0; say(built.error); return;
+    }
+    wallet = { ...wallet, tokens: wallet.tokens - stake };
+    stakeDebited = true;
+    await persistWallet();
     st.match = built;
     bodyW = built.match.width; bodyH = built.match.height;
     fit();
@@ -209,17 +289,64 @@ async function startMatch() {
     renderPick();
     updateRecordControl();
   } catch (err) {
+    if (!st.match) {
+      if (stakeDebited) {
+        wallet = { ...wallet, tokens: wallet.tokens + activeStake };
+        await persistWallet();
+      }
+      activeBeast = null; activeStake = 0;
+    }
     say(`Match could not start: ${err.message}`);
   } finally {
     st.matchBusy = false;
+    await updateEconomyUI();
   }
 }
 
-function stopMatch(rebuild) {
+async function settleCurrentMatch() {
+  if (!st.match || st.match.match.status !== 'over' || settled || !activeBeast) return;
+  settled = true;
+  settlementPromise = (async () => {
+    const m = st.match.match;
+    const playerBeast = activeBeast, stake = activeStake;
+    const outcome = m.winner === 'a' ? 'win' : m.winner === 'draw' ? 'draw' : 'loss';
+    const xpBefore = beastXp(playerBeast);
+    const xpAfter = addXp({ xp: xpBefore }, outcome).xp;
+    const { returned, net } = settleWager(stake, beastLevel(playerBeast), outcome);
+    wallet = { ...wallet, tokens: wallet.tokens + returned };
+    const latest = await storage.get('library', playerBeast.id) || playerBeast;
+    const updated = { ...latest, xp: xpAfter };
+    await storage.put('library', updated);
+    if (activeBeast?.id === playerBeast.id) activeBeast = updated;
+    await persistWallet();
+    const gainedLevel = beastLevel(updated) > beastLevel({ xp: xpBefore });
+    const payout = outcome === 'win' ? `Wager won: +${net} profit (${returned} returned)`
+      : outcome === 'draw' ? `Draw: ${returned} wager returned`
+        : `Wager lost: −${stake} tokens`;
+    resultText = `${payout} · +${XP_REWARDS[outcome]} XP${gainedLevel ? ` · Level up! Now level ${beastLevel(updated)}` : ''}`;
+    say(resultText);
+    activeStake = 0;
+    window.dispatchEvent(new Event('librarychange'));
+    await updateEconomyUI();
+  })().catch(err => {
+    say(`Could not save fight rewards: ${err.message}`);
+  });
+  return settlementPromise;
+}
+
+async function stopMatch(rebuild) {
   if (!st.match) return;
+  if (st.match.match.status === 'over' && settlementPromise) await settlementPromise;
   if (recorder?.state === 'recording') stopRecording();
+  const userStopped = st.match.match.status === 'running';
+  if (userStopped && activeStake && !settled) {
+    wallet = { ...wallet, tokens: wallet.tokens + activeStake };
+    await persistWallet();
+    say(`Match stopped · ${activeStake} token wager refunded.`);
+  }
   st.match.match.dispose();
   st.match = null;
+  activeStake = 0; activeBeast = null; settled = false;
   $('#fightStart').textContent = 'Start match';
   st.lastKey = '';
   renderPick();
@@ -343,12 +470,17 @@ export function initArena() {
   $('#arenaPlay').addEventListener('click', togglePlay);
   $('#arenaRest').addEventListener('click', stop);
   $('#fightStart').addEventListener('click', () => (st.match ? stopMatch(true) : startMatch()));
+  $('#dailyClaim').addEventListener('click', dailyClaim);
+  $('#fightA').addEventListener('change', updateEconomyUI);
+  $('#fightWager').addEventListener('input', updateEconomyUI);
+  $('#fightLevel').addEventListener('change', updateEconomyUI);
+  loadEconomy();
   $('#arenaRecord').addEventListener('click', () => {
     if (recorder?.state === 'recording') stopRecording();
     else startRecording();
   });
   updateRecordControl();
-  window.addEventListener('librarychange', () => refreshFighters());
+  window.addEventListener('librarychange', () => { refreshFighters(); });
   for (const b of document.querySelectorAll('[data-screen]')) {
     b.addEventListener('click', () => showScreen(b.dataset.screen));
   }
@@ -360,6 +492,7 @@ export const arenaState = () => ({
   pivots: [...st.pivots.entries()].map(([id, r]) => ({ id, deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10 })),
   playing: st.playing,
   move: st.move,
+  economy: { tokens: wallet.tokens, streak: wallet.streak, lastClaim: wallet.lastClaim },
   match: st.match ? {
     status: st.match.match.status, phase: st.match.match.phase, round: st.match.match.round, maxRounds: st.match.match.maxRounds,
     difficulty: st.match.match.difficulty,

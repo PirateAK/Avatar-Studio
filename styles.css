@@ -45,6 +45,12 @@ body {
 .arena-sep { width:1px; align-self:stretch; background:var(--line); margin:0 2px; }
 .arena-bar .btn.is-recording { border-color:var(--danger); color:#ffb4ab; }
 #arenaRecordStatus { white-space:nowrap; }
+.arena-economy { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid #635329; border-radius:6px; background:linear-gradient(135deg,#2a281f,#22231f); white-space:nowrap; }
+#tokenBalance { color:#f0cf72; font-variant-numeric:tabular-nums; }
+#fightWager { width:72px; font-variant-numeric:tabular-nums; }
+#wagerLimit { white-space:nowrap; }
+#dailyClaim:not(:disabled) { border-color:#756238; color:#f0cf72; }
+
 .match-pick { display:flex; flex-direction:column; gap:6px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
 .match-pick[hidden] { display:none; }
 .mp-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:26px; }

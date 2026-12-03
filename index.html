@@ -201,6 +201,11 @@
         <option value="standard" selected>Standard · 3 rounds</option>
         <option value="hard">Hard · 5 rounds</option>
       </select>
+      <span class="arena-economy" aria-live="polite"><strong id="tokenBalance">Tokens: …</strong> <span id="beastLevelLabel" class="muted small"></span></span>
+      <button id="dailyClaim" class="btn" type="button" disabled>Claim daily +20</button>
+      <label class="tp-label" for="fightWager">Wager</label>
+      <input id="fightWager" class="input" type="number" min="1" step="1" value="5" aria-label="Token wager">
+      <span id="wagerLimit" class="muted tiny"></span>
       <button id="fightStart" class="btn" type="button" disabled>Start match</button>
       <button id="arenaRecord" class="btn" type="button" disabled>Record fight</button>
       <span id="arenaRecordStatus" class="muted tiny" aria-live="polite"></span>

@@ -193,8 +193,7 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
     match.status = 'over';
     match.winner = side;
     const who = side === 'draw' ? 'Draw' : `${side === 'a' ? A.name : B.name} wins`;
-    const reward = side === 'a' ? ` · Win reward ${level.reward} (display only)` : '';
-    match.reason = `${who}${note ? ` ${note}` : ''} · ${summary}${reward}`;
+    match.reason = `${who}${note ? ` ${note}` : ''} · ${summary}`;
     return match.reason;
   }
 

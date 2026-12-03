@@ -8,12 +8,11 @@
 export const ROUND_PICKS = 3;       // moves a fighter orders for each round
 export const MAX_ROUNDS = 3;        // default match length, or earlier on core loss
 // Difficulty sets how many rounds the match runs, how many moves the NPC orders each round,
-// how the NPC chooses (random or threat), and the display-only reward for a win.
-// Rewards are not paid out; the wallet is a later step.
+// and how the NPC chooses (random or threat).
 export const DIFFICULTIES = {
-  easy: { label: 'Easy', rounds: 3, npcPicks: 2, npcRule: 'random', reward: 10 },
-  standard: { label: 'Standard', rounds: 3, npcPicks: 3, npcRule: 'random', reward: 25 },
-  hard: { label: 'Hard', rounds: 5, npcPicks: 3, npcRule: 'threat', reward: 60 },
+  easy: { label: 'Easy', rounds: 3, npcPicks: 2, npcRule: 'random' },
+  standard: { label: 'Standard', rounds: 3, npcPicks: 3, npcRule: 'random' },
+  hard: { label: 'Hard', rounds: 5, npcPicks: 3, npcRule: 'threat' },
 };
 
 // How much a move swings: sum over attachments of the angle range across its poses.
