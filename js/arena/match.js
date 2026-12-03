@@ -11,7 +11,6 @@ const CYCLES_PER_MOVE = 2;          // each move loops this many times within a 
 const loader = new THREE.TextureLoader();
 
 const cycleMs = m => m.poses.length * POSE_SEGMENT_MS * CYCLES_PER_MOVE;
-const shuffle = a => { const o = a.slice(); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
 
 const texture = dataUrl => loader.loadAsync(dataUrl).then(t => { t.colorSpace = THREE.SRGBColorSpace; return t; });
 const plane = (tex, w, h, x, y, z) => {
@@ -182,9 +181,9 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
   };
 
   function beginRound(now, playerMoves) {
-    // NPC picks its own moves at random from its pool; difficulty sets how many
+    // NPC orders moves from its pool by the difficulty's rule
     const npcPool = B.moves.filter(m => B.pool.includes(m.id));
-    const npcMoves = shuffle(npcPool.length ? npcPool : B.moves).slice(0, level.npcPicks);
+    const npcMoves = R.pickNpcMoves(npcPool.length ? npcPool : B.moves, level.npcPicks, level.npcRule);
     setQueue(A, playerMoves, now);
     setQueue(B, npcMoves, now);
     match.phase = 'play';
@@ -194,7 +193,8 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
     match.status = 'over';
     match.winner = side;
     const who = side === 'draw' ? 'Draw' : `${side === 'a' ? A.name : B.name} wins`;
-    match.reason = `${who}${note ? ` ${note}` : ''} · ${summary}`;
+    const reward = side === 'a' ? ` · Win reward ${level.reward} (display only)` : '';
+    match.reason = `${who}${note ? ` ${note}` : ''} · ${summary}${reward}`;
     return match.reason;
   }
 

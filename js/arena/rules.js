@@ -7,12 +7,35 @@
 
 export const ROUND_PICKS = 3;       // moves a fighter orders for each round
 export const MAX_ROUNDS = 3;        // default match length, or earlier on core loss
-// Difficulty sets how many rounds the match runs and how many moves the NPC orders each round.
+// Difficulty sets how many rounds the match runs, how many moves the NPC orders each round,
+// how the NPC chooses (random or threat), and the display-only reward for a win.
+// Rewards are not paid out; the wallet is a later step.
 export const DIFFICULTIES = {
-  easy: { label: 'Easy', rounds: 3, npcPicks: 2 },
-  standard: { label: 'Standard', rounds: 3, npcPicks: 3 },
-  hard: { label: 'Hard', rounds: 5, npcPicks: 3 },
+  easy: { label: 'Easy', rounds: 3, npcPicks: 2, npcRule: 'random', reward: 10 },
+  standard: { label: 'Standard', rounds: 3, npcPicks: 3, npcRule: 'random', reward: 25 },
+  hard: { label: 'Hard', rounds: 5, npcPicks: 3, npcRule: 'threat', reward: 60 },
 };
+
+// How much a move swings: sum over attachments of the angle range across its poses.
+export function moveThreat(move) {
+  const keys = new Set((move?.poses || []).flatMap(p => Object.keys(p.angles || {})));
+  let total = 0;
+  for (const k of keys) {
+    const vals = move.poses.map(p => p.angles?.[k] ?? 0);
+    total += Math.max(...vals) - Math.min(...vals);
+  }
+  return total;
+}
+
+// NPC move choice. 'threat' takes the biggest swings first; 'random' shuffles.
+export function pickNpcMoves(pool, count, rule = 'random', rand = Math.random) {
+  if (rule === 'threat') {
+    return pool.slice().sort((a, b) => moveThreat(b) - moveThreat(a)).slice(0, count);
+  }
+  const o = pool.slice();
+  for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+  return o.slice(0, count);
+}
 export const TIER_HITS = { green: 3, amber: 6, red: 10 };
 export const ATTACK_AMPLITUDE = 10; // degrees a part must swing in a move to count as attacking
 export const HIT_COOLDOWN_MS = 600;  // same attacker part cannot hit the same target part again this soon
