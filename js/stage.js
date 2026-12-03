@@ -7,7 +7,7 @@ import { $ } from './util.js';
 const view = { x: 0, y: 0, scale: 1, rot: 0 };   // pan offset, zoom, rotation
 const grid = { on: true, size: 96, snap: false, scaleNum: 1, scaleDen: 1 };
 let img = null;                                   // ImageBitmap or HTMLImageElement
-let listeners = { image: [] };
+let listeners = { image: [], render: [] };
 /* active stage tool (e.g. part cutter). When set, it receives pointer input
    instead of pan, and may draw an overlay on top of the image. */
 export const tool = { down: null, move: null, up: null, draw: null };
@@ -31,6 +31,7 @@ export const stage = {
   image: () => (img ? img._src : null),
 
   onImage(fn) { listeners.image.push(fn); },
+  onRender(fn) { listeners.render.push(fn); },
 
   async setImage(dataUrl) {
     const bmp = await new Promise((res, rej) => {
@@ -129,6 +130,7 @@ export function render() {
     g.restore();
   }
   if (tool.draw) tool.draw(g);
+  emit('render');
 }
 
 function drawGrid(g, w, h) {

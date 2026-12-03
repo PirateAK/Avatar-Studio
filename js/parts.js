@@ -137,6 +137,7 @@ async function savePart() {
     joint: { x: st.joint.x - x, y: st.joint.y - y },
     radius: st.radius, width: w, height: h, at: Date.now(),
   });
+  window.dispatchEvent(new Event('librarychange'));
   toast(`Part “${name}” (${TIERS[tier].label}, ${TIERS[tier].hits} hits) saved to the library.`, 'ok');
   reset();
 }

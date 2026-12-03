@@ -78,9 +78,32 @@
     <!-- ---- drag bar: resize tool pane ---- -->
     <div id="dragbar" role="separator" aria-orientation="vertical" aria-label="Resize tool pane" title="Drag to resize the tool pane"></div>
 
+    <!-- ---- assembled beast parts ---- -->
+    <aside id="buildpane" aria-label="Build as Beast">
+      <div class="build-pane-head">
+        <div><div class="build-kicker">ASSEMBLY BAY</div><div class="build-title">Build as Beast</div></div>
+        <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
+      </div>
+      <div class="build-view-label" id="buildViewLabel">Select a side view</div>
+      <label class="tp-label" for="buildTierFilter">Filter by strength</label>
+      <select id="buildTierFilter" class="input">
+        <option value="all">All tiers</option><option value="green">Green · 3 hits</option>
+        <option value="amber">Amber · 6 hits</option><option value="red">Red · 10 hits</option>
+      </select>
+      <div id="buildHint" class="build-hint">Choose a saved part, then click an open socket in the main view.</div>
+      <button id="buildCancel" class="btn wide" type="button" disabled>Cancel part selection</button>
+      <button id="buildShowView" class="btn wide" type="button" disabled>Show selected view in main</button>
+      <div id="buildPartList" class="build-part-list" aria-label="Saved parts"></div>
+      <div class="build-attached-section">
+        <div class="build-attached-title">Attached on this side</div>
+        <div id="buildAttached" class="build-attached-list"></div>
+      </div>
+    </aside>
+
     <!-- ---- main window (center) ---- -->
     <main id="mainwin">
       <canvas id="stage"></canvas>
+      <canvas id="buildOverlay" aria-label="Assembled beast preview"></canvas>
       <div id="stageEmpty" class="muted">Drop or generate an image — wheel to zoom, drag to pan, right-drag or [ ] to rotate</div>
     </main>
 

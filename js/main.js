@@ -11,6 +11,7 @@ import { setup } from './setup.js';
 import { library, savePrompt } from './library.js';
 import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
+import { initAssembly, assembly } from './assembly.js';
 
 export const state = {
   ai: { configured: false, mode: 'demo', model: '', detail: '', keyMask: '' },
@@ -178,6 +179,7 @@ function projectRecord() {
     stage: stage.serialize(),
     views: viewports.serialize(),
     sockets: sockets.serialize(),
+    assembly: assembly.serialize(),
     grid: {
       size: Number($('#gridSize').value),
       on: $('#gridOn').checked,
@@ -201,6 +203,7 @@ async function applyProject(rec) {
   await stage.deserialize(rec.stage || null);
   await viewports.deserialize(rec.views || null);
   sockets.deserialize(rec.sockets || {});
+  assembly.deserialize(rec.assembly || {});
   dirty = false;
   document.title = 'Avatar Studio';
 }
@@ -331,7 +334,8 @@ async function boot() {
     getView: () => state.view,
     onChange: () => { markDirty(); sockets.refresh(); },
   });
-  viewports.onSelect(v => { state.view = v; refreshPromptButtons(); sockets.refresh(); });
+  initAssembly({ getView: () => state.view, onChange: markDirty });
+  viewports.onSelect(v => { state.view = v; refreshPromptButtons(); sockets.refresh(); assembly.refresh(); });
   viewports.onChange(() => { markDirty(); refreshPromptButtons(); });
 
   /* viewports lift images to the stage */

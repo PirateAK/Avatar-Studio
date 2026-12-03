@@ -11,6 +11,8 @@ import { stage, tool, render } from './stage.js';
 const byView = {};                 // view -> [{ id, x, y, radius }]
 const st = { active: false, sel: null, drag: null };
 let ctx = { getView: () => null, onChange: () => {} };
+const changeListeners = new Set();
+function emitChange() { for (const fn of changeListeners) fn(); }
 
 const listFor = v => (byView[v] ||= []);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -79,7 +81,7 @@ function onMove(sp) {
 function onUp() {
   if (!st.drag) return;
   st.drag = null;
-  ctx.onChange();
+  ctx.onChange(); emitChange();
   refreshUi(); render();
 }
 
@@ -118,13 +120,21 @@ function deleteSelected() {
   const i = list.findIndex(x => x.id === st.sel);
   if (i >= 0) list.splice(i, 1);
   st.sel = null;
-  ctx.onChange();
+  ctx.onChange(); emitChange();
   refreshUi(); render();
 }
 
 export const sockets = {
   /** called when the selected view changes or the project loads */
   refresh() { if (st.active && !ctx.getView()) setActive(false); refreshUi(); render(); },
+  list(v) { return listFor(v).map(s => ({ ...s })); },
+  add(v, point, radius = 8) {
+    if (!v || !point) return null;
+    const s = { id: `sk-${Date.now()}-${Math.random().toString(36).slice(2,6)}`, x: point.x, y: point.y, radius };
+    listFor(v).push(s); ctx.onChange(); emitChange(); refreshUi(); render();
+    return { ...s };
+  },
+  onChange(fn) { changeListeners.add(fn); },
 
   serialize() {
     const out = {};
