@@ -44,6 +44,17 @@ async function renderList(state, dlg) {
             toast(`“${r.name}” placed in the main window.`, 'ok');
           } })
         : null,
+      r.kind === 'view'
+        ? el('button', { class: 'btn tiny', type: 'button', text: 'To viewport', onclick: async () => {
+            const v = r.view || r.name.replace(/\s+view$/i, '').toLowerCase();
+            if (!['front', 'back', 'left', 'right', 'top', 'bottom'].includes(v)) { toast('This view has no viewport.', 'err'); return; }
+            try {
+              await viewports.setImage(v, r.dataUrl);
+              dlg.close();
+              toast(`Placed in the ${v} viewport.`, 'ok');
+            } catch (e) { toast(e.message, 'err'); }
+          } })
+        : null,
       r.kind === 'prompt'
         ? el('button', { class: 'btn tiny', type: 'button', text: 'Load prompt', onclick: () => {
             dlg.close();
@@ -119,7 +130,7 @@ async function saveSelectedView(state, dlg) {
   const rec = viewports.record(v);
   if (!rec?.dataUrl) { toast(`The ${v} viewport is empty.`, 'err'); return; }
   await storage.put('library', {
-    id: `view-${Date.now()}`, kind: 'view', name: `${v} view`, dataUrl: rec.dataUrl, at: Date.now(),
+    id: `view-${Date.now()}`, kind: 'view', view: v, name: `${v} view`, dataUrl: rec.dataUrl, at: Date.now(),
   });
   toast(`Saved the ${v} view to the library.`, 'ok');
   renderList(state, dlg);
