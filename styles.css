@@ -43,6 +43,8 @@ body {
 .arena-kicker { font-size:11px; letter-spacing:.14em; color:var(--muted); margin-right:6px; }
 .arena-bar .input { min-width:0; width:auto; }
 .arena-sep { width:1px; align-self:stretch; background:var(--line); margin:0 2px; }
+.arena-bar .btn.is-recording { border-color:var(--danger); color:#ffb4ab; }
+#arenaRecordStatus { white-space:nowrap; }
 .match-pick { display:flex; flex-direction:column; gap:6px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
 .match-pick[hidden] { display:none; }
 .mp-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:26px; }

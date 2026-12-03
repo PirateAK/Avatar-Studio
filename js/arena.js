@@ -18,6 +18,7 @@ const loader = new THREE.TextureLoader();
 const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '' };
 const pick = { ids: [] };   // the player's ordered picks for the current round
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
+let recorder = null, captureStream = null, recordingChunks = [], recordSaving = false;
 
 const say = msg => { if (note) note.textContent = msg; };
 const texture = dataUrl => loader.loadAsync(dataUrl).then(t => { t.colorSpace = THREE.SRGBColorSpace; return t; });
@@ -107,6 +108,7 @@ function frame(now) {
       renderPick();
     }
     say(m.tick(now));
+    updateRecordControl();
     renderer.render(scene, camera);
     return;
   }
@@ -196,6 +198,8 @@ async function startMatch() {
   st.matchBusy = true; say('Loading beasts…');
   try {
     clearRig();
+    const recordStatus = $('#arenaRecordStatus');
+    if (recordStatus) { recordStatus.textContent = ''; delete recordStatus.dataset.keep; }
     const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name, $('#fightLevel').value);
     if (built.error) { say(built.error); return; }
     st.match = built;
@@ -203,6 +207,7 @@ async function startMatch() {
     fit();
     $('#fightStart').textContent = 'Stop match';
     renderPick();
+    updateRecordControl();
   } catch (err) {
     say(`Match could not start: ${err.message}`);
   } finally {
@@ -212,15 +217,81 @@ async function startMatch() {
 
 function stopMatch(rebuild) {
   if (!st.match) return;
+  if (recorder?.state === 'recording') stopRecording();
   st.match.match.dispose();
   st.match = null;
   $('#fightStart').textContent = 'Start match';
   st.lastKey = '';
   renderPick();
+  updateRecordControl();
   if (rebuild) buildRig();
 }
 
 function start() { if (renderer && !st.raf) st.raf = requestAnimationFrame(frame); }
+function recordingMimeType() {
+  if (!window.MediaRecorder?.isTypeSupported) return '';
+  return ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(type => MediaRecorder.isTypeSupported(type)) || '';
+}
+function recordingSupported() {
+  return !!(recordingMimeType() && renderer?.domElement?.captureStream);
+}
+function updateRecordControl() {
+  const btn = $('#arenaRecord');
+  if (!btn) return;
+  const live = recorder?.state === 'recording';
+  const saving = recordSaving;
+  btn.disabled = saving || (!live && (!recordingSupported() || !st.match || st.match.match.status !== 'running'));
+  btn.textContent = saving ? 'Saving…' : live ? 'Stop & save' : 'Record fight';
+  btn.setAttribute('aria-pressed', String(live));
+  btn.classList.toggle('is-recording', live);
+  btn.title = recordingSupported() ? 'Record the arena and save a WebM video' : 'WebM recording is not supported in this browser';
+}
+function startRecording() {
+  if (!recordingSupported() || !st.match || st.match.match.status !== 'running') return;
+  try {
+    captureStream = renderer.domElement.captureStream(30);
+    recordingChunks = [];
+    const types = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    const mimeType = types.find(t => MediaRecorder.isTypeSupported(t));
+    recorder = mimeType ? new MediaRecorder(captureStream, { mimeType }) : new MediaRecorder(captureStream);
+    recorder.addEventListener('dataavailable', e => { if (e.data?.size) recordingChunks.push(e.data); });
+    recorder.addEventListener('stop', () => {
+      const type = recorder?.mimeType || 'video/webm';
+      const blob = new Blob(recordingChunks, { type });
+      captureStream?.getTracks().forEach(track => track.stop());
+      captureStream = null; recordingChunks = []; recorder = null; recordSaving = false;
+      const status = $('#arenaRecordStatus');
+      if (blob.size) {
+        const url = URL.createObjectURL(blob), a = document.createElement('a');
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        a.href = url; a.download = `beast-wars-fight-${stamp}.webm`;
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        if (status) { status.textContent = `Saved WebM · ${(blob.size / 1024 / 1024).toFixed(1)} MB`; status.dataset.keep = '1'; }
+      } else if (status) status.textContent = 'Recording was empty';
+      updateRecordControl();
+    }, { once: true });
+    recorder.start(1000);
+    const status = $('#arenaRecordStatus');
+    if (status) { status.textContent = 'Recording · WebM'; delete status.dataset.keep; }
+    updateRecordControl();
+  } catch (err) {
+    captureStream?.getTracks().forEach(track => track.stop());
+    captureStream = null; recorder = null;
+    const status = $('#arenaRecordStatus');
+    if (status) status.textContent = `Recording unavailable: ${err.message}`;
+    updateRecordControl();
+  }
+}
+function stopRecording() {
+  if (recorder?.state !== 'recording') return;
+  recordSaving = true;
+  if ($('#arenaRecordStatus')) $('#arenaRecordStatus').textContent = 'Finalizing WebM…';
+  updateRecordControl();
+  recorder.stop();
+}
+
 function stop() {
   if (st.raf) cancelAnimationFrame(st.raf);
   st.raf = 0; st.playing = false; updatePlay();
@@ -272,6 +343,11 @@ export function initArena() {
   $('#arenaPlay').addEventListener('click', togglePlay);
   $('#arenaRest').addEventListener('click', stop);
   $('#fightStart').addEventListener('click', () => (st.match ? stopMatch(true) : startMatch()));
+  $('#arenaRecord').addEventListener('click', () => {
+    if (recorder?.state === 'recording') stopRecording();
+    else startRecording();
+  });
+  updateRecordControl();
   window.addEventListener('librarychange', () => refreshFighters());
   for (const b of document.querySelectorAll('[data-screen]')) {
     b.addEventListener('click', () => showScreen(b.dataset.screen));
@@ -287,6 +363,7 @@ export const arenaState = () => ({
   match: st.match ? {
     status: st.match.match.status, phase: st.match.match.phase, round: st.match.match.round, maxRounds: st.match.match.maxRounds,
     difficulty: st.match.match.difficulty,
+    recording: recorder?.state === 'recording',
     pool: st.match.match.A.pool.slice(), hits: st.match.match.hits, detached: st.match.match.detached, winner: st.match.match.winner,
   } : null,
 });
