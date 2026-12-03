@@ -98,6 +98,18 @@ function pointer(e) {
   if (added) toast('New socket added. Click its ring again to attach the selected part.','ok');
 }
 function filteredParts() { return st.parts.filter(p=>p.kind==='part'&&(st.filter==='all'||(p.tier||'green')===st.filter)); }
+function stepText() {
+  const v = selectedView(), rec = currentRecord();
+  if (!v || !rec) return 'Step 1: pick a side viewport with an image (Front, Back, Left, Right, Top, Bottom).';
+  if (!st.parts.some(p => p.kind === 'part')) return 'Step 2: save a part first. Use the Part cutter in the left pane.';
+  const entries = listFor(v);
+  if (st.active) return 'Step 3: click a gold socket on the image to attach. Click empty space to add a new socket.';
+  if (!entries.length) return 'Step 2: pick a saved part below. Then click a socket on the image.';
+  const m = currentMove();
+  if (!m) return 'Step 4: under Moves, click New. Set the angle, then click Add pose (2 to 4 poses).';
+  if (m.poses.length < 2) return `Step 4: "${m.name}" needs at least 2 poses. Set an angle, then Add pose.`;
+  return `Done. Open Arena (top bar) and press Play to watch "${m.name}".`;
+}
 function renderList() {
   const host=$('#buildPartList');if(!host)return;
   const v=selectedView(),entries=v?listFor(v):[];host.replaceChildren();
@@ -124,6 +136,7 @@ function renderList() {
   $('#buildCancel').disabled = !st.selected;
   $('#buildHint').textContent=st.active?'Selected. Click an open gold socket to attach, or empty space to add a socket.':'Choose a saved part, then click a socket in the main view.';
   renderAngles();renderPoses();
+  const steps=$('#buildSteps'); if(steps) steps.textContent=stepText();
   draw();
 }
 function allAttachments() { return Object.values(attached).flat(); }

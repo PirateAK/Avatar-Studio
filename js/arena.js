@@ -87,7 +87,9 @@ async function buildRig() {
     next.add(pivot);
     st.pivots.set(a.id, { pivot, rest: a.angle || 0 });
   }
-  say(items.length ? `${v} side · ${items.length} part${items.length === 1 ? '' : 's'}` : `${v} side · body only, no parts attached`);
+  const parts = items.length ? `${items.length} part${items.length === 1 ? '' : 's'}` : 'no parts attached';
+  const moveHint = (snap.moves || []).length ? '' : ' · no moves yet: add poses in Build (Moves)';
+  say(`${v} side · ${parts}${moveHint}`);
   fit();
 }
 
