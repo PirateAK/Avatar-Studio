@@ -7,6 +7,8 @@ import { $, el, toast, openDialog, confirmDialog, downloadBlob, readAsDataURL } 
 import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { stage } from './stage.js';
+import { sockets } from './sockets.js';
+import { assembly } from './assembly.js';
 
 const LABEL = {
   view: 'Views', beast: 'Beasts', weapon: 'Weapons', armor: 'Armor', shield: 'Shields',
@@ -40,6 +42,7 @@ export const library = {
         }))),
       el('div', { class: 'tp-row lib-tools' },
         el('button', { class: 'btn tiny', type: 'button', text: 'Save selected view', onclick: () => saveSelectedView(state, dlg) }),
+        el('button', { class: 'btn tiny', type: 'button', text: 'Save current beast', onclick: () => saveBeast(state, dlg) }),
         el('select', { class: 'input tiny lib-save-type', 'aria-label': 'Type for main window image' },
           ...SAVE_TYPES.map(k => el('option', { value: k, text: LABEL[k].replace(/s$/, '') }))),
         el('button', { class: 'btn tiny', type: 'button', text: 'Save main window', onclick: () => saveMainWindow(state, dlg) }),
@@ -123,7 +126,49 @@ function actions(r, kind, state, dlg) {
     applyTexture(state, dlg, r, v);
   })];
   if (kind === 'prompt') return [btn('Load prompt', () => { dlg.close(); loadPrompt(r); })];
+  if (kind === 'beast' && r.beast) return [btn('Load to Build', () => loadBeast(r, dlg), 'Replace the six sides, sockets and assembly with this beast')];
+  if (['weapon', 'armor', 'shield'].includes(kind)) return [toMain(), btn('Send to Beast Builder', () => sendToSide(r, state, dlg), 'Place this image on the selected side')];
   return [toMain()];
+}
+
+/** Put a weapon, armor or shield image on the side selected in the viewports. */
+async function sendToSide(r, state, dlg) {
+  const v = state.view;
+  if (!v) { toast('Select a side first (click its viewport).', 'err'); return; }
+  if (viewports.has(v) && !await confirmDialog({ title: `Replace the ${v} side?`, body: `The ${v} side will be replaced by “${r.name}”.` })) return;
+  try {
+    await viewports.setImage(v, r.dataUrl);
+    dlg.close();
+    toast(`“${r.name}” sent to the ${v} side.`, 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/** Restore all six sides, sockets and the assembly from a saved beast. */
+async function loadBeast(r, dlg) {
+  const ok = await confirmDialog({ title: 'Load beast into Build?', body: `Replace the six sides, sockets and assembly with “${r.name}”.` });
+  if (!ok) return;
+  const b = r.beast || {};
+  await viewports.deserialize(b.views || null);
+  sockets.deserialize(b.sockets || {});
+  assembly.deserialize(b.assembly || {});
+  dlg.close();
+  toast(`Loaded beast “${r.name}” into Build.`, 'ok');
+}
+
+/** Save all six sides, sockets and the assembly as a new beast record. */
+async function saveBeast(state, dlg) {
+  const views = viewports.serialize();
+  const first = VIEWS.find(v => views[v]?.dataUrl);
+  if (!first) { toast('Fill at least one side before saving a beast.', 'err'); return; }
+  const name = document.getElementById('modelName')?.value.trim() || 'untitled beast';
+  await putImage({
+    id: `beast-${Date.now()}`, kind: 'beast', name, dataUrl: views[first].dataUrl, at: Date.now(),
+    beast: { views, sockets: sockets.serialize(), assembly: assembly.serialize() },
+  });
+  tab = 'beast';
+  syncTabs(dlg);
+  toast(`Saved beast “${name}”.`, 'ok');
+  renderList(state, dlg);
 }
 
 /** Apply a stored texture to a viewport via the texture-overlay director. */
@@ -144,10 +189,10 @@ async function applyTexture(state, dlg, tex, view) {
   }
 }
 
-/** Full-resolution download for images; JSON for prompts. */
+/** Full-resolution download for images; JSON for prompts and build-data beasts. */
 async function exportRecord(r) {
   const base = (r.name || r.kind).replace(/[^\w.-]+/g, '_');
-  if (kindOf(r) === 'prompt') {
+  if (kindOf(r) === 'prompt' || r.beast) {
     downloadBlob(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }), `${base}.json`);
     return;
   }
