@@ -71,7 +71,7 @@
     <!-- ---- workbench: sides, modes and panels (centre-left) ---- -->
     <aside id="buildpane" aria-label="Workbench">
       <div class="build-pane-head">
-        <div><div class="build-kicker">ASSEMBLY BAY</div><div class="build-title">Build as Beast</div></div>
+        <div class="build-title" title="Assembly Bay">Build as Beast</div>
         <div class="tp-row">
           <button id="hintToggle" class="btn tiny" type="button" aria-pressed="true" title="Show or hide the step hints">Hints on</button>
           <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
@@ -86,9 +86,9 @@
         <button class="wb-side" type="button" data-side="bottom"><img class="wb-side-img" alt=""><span class="wb-side-name">Bottom</span></button>
       </div>
       <div class="wb-side-actions">
-        <button id="buildShowView" class="btn tiny" type="button" disabled>Show in main</button>
-        <button id="wbSaveSide" class="btn tiny" type="button">Save to library</button>
-        <button id="wbClearSide" class="btn tiny" type="button">Clear side</button>
+        <button id="buildShowView" class="btn tiny" type="button" disabled title="Show the selected side in the main window">Show</button>
+        <button id="wbSaveSide" class="btn tiny" type="button" title="Save the selected side to the library">Save</button>
+        <button id="wbClearSide" class="btn tiny" type="button" title="Clear the selected side">Clear</button>
       </div>
       <div class="build-view-label" id="buildViewLabel">Select a side view</div>
       <div id="buildSteps" class="build-steps hint" aria-live="polite"></div>
