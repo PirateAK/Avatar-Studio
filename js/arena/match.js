@@ -7,9 +7,11 @@ import { samplePose, POSE_SEGMENT_MS } from '../poses.js';
 import * as R from './rules.js';
 
 const DEG = Math.PI / 180;
-const CYCLES_PER_MOVE = 2;          // each move loops this many times before the next one starts
-export const MATCH_LIMIT_MS = 60000;
+const CYCLES_PER_MOVE = 2;          // each move loops this many times within a round
 const loader = new THREE.TextureLoader();
+
+const cycleMs = m => m.poses.length * POSE_SEGMENT_MS * CYCLES_PER_MOVE;
+const shuffle = a => { const o = a.slice(); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
 
 const texture = dataUrl => loader.loadAsync(dataUrl).then(t => { t.colorSpace = THREE.SRGBColorSpace; return t; });
 const plane = (tex, w, h, x, y, z) => {
@@ -52,7 +54,9 @@ async function buildFighter({ beast, name, side, mirror, offsetX, maxH, scene })
   return {
     name, group, rig, w, h,
     fighter: R.makeFighter(attached),
-    moves, moveIdx: -1, moveStart: 0, current: null, attacking: new Set(),
+    moves,                       // every valid move the beast owns (the pool)
+    pool: moves.map(m => m.id),  // ids chosen for picking; the player can narrow it
+    queue: [], qi: 0, moveStart: 0, current: null, attacking: new Set(),
   };
 }
 
@@ -64,15 +68,28 @@ function detach(F, id) {
   F.rig.delete(id);
 }
 
-function advance(F, now) {
-  if (!F.moves.length) return;
-  const cycle = m => m.poses.length * POSE_SEGMENT_MS * CYCLES_PER_MOVE;
-  if (F.current && now - F.moveStart < cycle(F.current)) return;
-  F.moveIdx = (F.moveIdx + 1) % F.moves.length;
-  F.current = F.moves[F.moveIdx];
-  F.moveStart = now;
-  F.attacking = R.attackingIds(F.current.poses);
+/* A fighter plays its round queue in order. moveStart is the start time of queue[qi]. */
+function setQueue(F, queue, now) {
+  F.queue = queue; F.qi = 0; F.moveStart = now;
+  F.current = queue[0] || null;
+  F.attacking = F.current ? R.attackingIds(F.current.poses) : new Set();
 }
+
+function advanceQueue(F, now) {
+  while (F.qi < F.queue.length) {
+    const m = F.queue[F.qi];
+    if (now - F.moveStart < cycleMs(m)) break;
+    F.moveStart += cycleMs(m);
+    F.qi += 1;
+  }
+  const next = F.qi < F.queue.length ? F.queue[F.qi] : null;
+  if (next !== F.current) {
+    F.current = next;
+    F.attacking = next ? R.attackingIds(next.poses) : new Set();
+  }
+}
+
+const roundDone = F => F.qi >= F.queue.length;
 
 function applyPose(F, now) {
   const angles = F.current ? samplePose(F.current.poses, now - F.moveStart) : null;
@@ -107,29 +124,50 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
   scene.add(floor);
 
   const cooldowns = new Map();
-  let t0 = null;
   const match = {
-    A, B, width, height: maxH, status: 'running', winner: null, reason: '', hits: 0, detached: 0,
+    A, B, width, height: maxH, status: 'running', phase: 'pick', round: 1, winner: null, reason: '',
+    hits: 0, detached: 0, pending: null,
+    /** Player's pool: move ids that may be picked. */
+    setPool(ids) { A.pool = ids.slice(); },
+    /** Player locks in the ordered moves for this round. Starts the round on the next tick. */
+    lock(moveIds) {
+      if (match.phase !== 'pick' || match.status !== 'running') return false;
+      const moves = moveIds.filter(id => A.pool.includes(id))
+        .map(id => A.moves.find(m => m.id === id)).filter(Boolean).slice(0, R.ROUND_PICKS);
+      if (!moves.length) return false;
+      match.pending = moves;
+      return true;
+    },
     /** advance one frame. Returns the status line for the note. */
     tick(now) {
       if (match.status !== 'running') return match.reason;
-      if (t0 === null) t0 = now;
-      const elapsed = now - t0;
-      for (const F of [A, B]) { advance(F, elapsed); applyPose(F, elapsed); }
-      scene.updateMatrixWorld(true);
-      hitCheck(elapsed);
-      const lostA = R.isLost(A.fighter), lostB = R.isLost(B.fighter);
-      if (lostA || lostB) {
-        match.status = 'over';
-        match.winner = lostA && lostB ? 'draw' : lostA ? 'b' : 'a';
-        match.reason = `${match.winner === 'draw' ? 'Draw' : (match.winner === 'a' ? A.name : B.name) + ' wins'} · ${match.hits} ${match.hits === 1 ? 'hit' : 'hits'}, ${match.detached} ${match.detached === 1 ? 'part' : 'parts'} detached`;
-      } else if (elapsed >= MATCH_LIMIT_MS) {
-        match.status = 'over';
-        match.winner = R.timeoutResult(A.fighter, B.fighter);
-        match.reason = `Time. ${match.winner === 'draw' ? 'Draw' : (match.winner === 'a' ? A.name : B.name) + ' wins on parts left'}`;
-      } else {
-        match.reason = `${A.name} ${R.remainingParts(A.fighter)} parts · ${B.name} ${R.remainingParts(B.fighter)} parts · ${Math.ceil((MATCH_LIMIT_MS - elapsed) / 1000)}s`;
+      if (match.phase === 'pick') {
+        for (const F of [A, B]) applyPose(F, 0);
+        if (match.pending) {
+          beginRound(now, match.pending);
+          match.pending = null;
+        }
+        match.reason = `Round ${match.round} of ${R.MAX_ROUNDS} · pick your moves`;
+        return match.reason;
       }
+      for (const F of [A, B]) { advanceQueue(F, now); applyPose(F, now); }
+      scene.updateMatrixWorld(true);
+      hitCheck(now);
+      const lostA = R.isLost(A.fighter), lostB = R.isLost(B.fighter);
+      const summary = () => `${match.hits} ${match.hits === 1 ? 'hit' : 'hits'}, ${match.detached} ${match.detached === 1 ? 'part' : 'parts'} detached`;
+      if (lostA || lostB) {
+        return endMatch(lostA && lostB ? 'draw' : lostA ? 'b' : 'a', summary());
+      }
+      if (roundDone(A) && roundDone(B)) {
+        if (match.round >= R.MAX_ROUNDS) {
+          return endMatch(R.standingResult(A.fighter, B.fighter), summary(), 'after 3 rounds');
+        }
+        match.round += 1;
+        match.phase = 'pick';
+        match.reason = `Round ${match.round} of ${R.MAX_ROUNDS} · pick your moves`;
+        return match.reason;
+      }
+      match.reason = `Round ${match.round} · ${A.name} ${R.remainingParts(A.fighter)} parts · ${B.name} ${R.remainingParts(B.fighter)} parts`;
       return match.reason;
     },
     dispose() {
@@ -140,6 +178,23 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
       floor.geometry.dispose(); floor.material.dispose();
     },
   };
+
+  function beginRound(now, playerMoves) {
+    // NPC picks its own moves at random from its pool, up to ROUND_PICKS
+    const npcPool = B.moves.filter(m => B.pool.includes(m.id));
+    const npcMoves = shuffle(npcPool.length ? npcPool : B.moves).slice(0, R.ROUND_PICKS);
+    setQueue(A, playerMoves, now);
+    setQueue(B, npcMoves, now);
+    match.phase = 'play';
+  }
+
+  function endMatch(side, summary, note = '') {
+    match.status = 'over';
+    match.winner = side;
+    const who = side === 'draw' ? 'Draw' : `${side === 'a' ? A.name : B.name} wins`;
+    match.reason = `${who}${note ? ` ${note}` : ''} · ${summary}`;
+    return match.reason;
+  }
 
   function hitCheck(now) {
     for (const [F, D] of [[A, B], [B, A]]) {

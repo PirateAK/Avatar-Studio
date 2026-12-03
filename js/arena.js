@@ -4,7 +4,7 @@
    in the Build panel play back through the same keyframe sampling.
    Parts on other sides are ignored in this first slice. */
 import * as THREE from './vendor/three/three.module.js';
-import { $ } from './util.js';
+import { $, el } from './util.js';
 import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
@@ -15,7 +15,8 @@ import { buildMatch } from './arena/match.js';
 const DEG = Math.PI / 180;
 const VIEWS = ['left', 'right', 'front', 'back'];
 const loader = new THREE.TextureLoader();
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false };
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '' };
+const pick = { ids: [] };   // the player's ordered picks for the current round
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
 
 const say = msg => { if (note) note.textContent = msg; };
@@ -98,8 +99,14 @@ async function buildRig() {
 function frame(now) {
   st.raf = requestAnimationFrame(frame);
   if (st.match) {
-    const line = st.match.match.tick(now);
-    say(line);
+    const m = st.match.match;
+    const key = `${m.status}:${m.phase}:${m.round}`;
+    if (key !== st.lastKey) {
+      st.lastKey = key;
+      if (m.phase === 'pick') pick.ids = [];
+      renderPick();
+    }
+    say(m.tick(now));
     renderer.render(scene, camera);
     return;
   }
@@ -112,7 +119,56 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
-/* ---- NPC match: two library beasts, auto-run, no player input ---- */
+/* ---- NPC match: round picks for the player's beast (Left), NPC picks its own ---- */
+function renderPick() {
+  const host = $('#matchPick');
+  if (!host) return;
+  const m = st.match?.match;
+  if (!m || m.status !== 'running') { host.hidden = true; host.replaceChildren(); return; }
+  host.hidden = false;
+  if (m.phase !== 'pick') {
+    host.replaceChildren(el('div', { class: 'mp-row' },
+      el('span', { class: 'muted small', text: `Round ${m.round} of 3 in progress.` })));
+    return;
+  }
+  const moves = m.A.moves, pool = new Set(m.A.pool);
+  const nameOf = id => moves.find(x => x.id === id)?.name || id;
+  const poolBox = mv => {
+    const cb = el('input', { type: 'checkbox', onchange: e => {
+      const next = new Set(m.A.pool);
+      if (e.target.checked) next.add(mv.id); else next.delete(mv.id);
+      m.setPool([...next]);
+      pick.ids = pick.ids.filter(id => next.has(id));
+      renderPick();
+    } });
+    cb.checked = pool.has(mv.id);
+    return el('label', { class: 'mp-chip' }, cb, el('span', { text: mv.name }));
+  };
+  host.replaceChildren(
+    el('div', { class: 'mp-row' },
+      el('span', { class: 'tp-label', text: 'Pool' }),
+      ...moves.map(poolBox)),
+    el('div', { class: 'mp-row' },
+      el('span', { class: 'tp-label', text: `Round ${m.round} order` }),
+      ...(pick.ids.length
+        ? pick.ids.map((id, i) => el('button', { class: 'btn tiny', type: 'button', title: 'Remove from order',
+            text: `${i + 1}. ${nameOf(id)} ×`, onclick: () => { pick.ids.splice(i, 1); renderPick(); } }))
+        : [el('span', { class: 'muted small', text: 'Click moves below, in the order they should play.' })])),
+    el('div', { class: 'mp-row' },
+      ...moves.filter(mv => pool.has(mv.id)).map(mv => el('button', {
+        class: 'btn tiny', type: 'button', text: `+ ${mv.name}`,
+        disabled: pick.ids.length >= 3 || pick.ids.includes(mv.id),
+        onclick: () => { pick.ids.push(mv.id); renderPick(); },
+      }))),
+    el('div', { class: 'mp-row' },
+      el('button', { class: 'btn tiny', type: 'button', text: 'Clear order', disabled: !pick.ids.length,
+        onclick: () => { pick.ids = []; renderPick(); } }),
+      el('span', { class: 'grow' }),
+      el('button', { class: 'btn tiny', type: 'button', text: 'Lock in round', disabled: !pick.ids.length,
+        onclick: () => { if (m.lock(pick.ids)) { pick.ids = []; renderPick(); } } })));
+}
+
+/* ---- NPC match: two library beasts; the Left beast is yours, the Right beast is the NPC ---- */
 async function libraryBeasts() {
   const all = await storage.all('library');
   return all.filter(r => r.beast && (r.kind === 'beast' || r.kind === 'model'));
@@ -146,6 +202,7 @@ async function startMatch() {
     bodyW = built.match.width; bodyH = built.match.height;
     fit();
     $('#fightStart').textContent = 'Stop match';
+    renderPick();
   } catch (err) {
     say(`Match could not start: ${err.message}`);
   } finally {
@@ -158,6 +215,8 @@ function stopMatch(rebuild) {
   st.match.match.dispose();
   st.match = null;
   $('#fightStart').textContent = 'Start match';
+  st.lastKey = '';
+  renderPick();
   if (rebuild) buildRig();
 }
 
@@ -225,5 +284,8 @@ export const arenaState = () => ({
   pivots: [...st.pivots.entries()].map(([id, r]) => ({ id, deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10 })),
   playing: st.playing,
   move: st.move,
-  match: st.match ? { status: st.match.match.status, hits: st.match.match.hits, detached: st.match.match.detached, winner: st.match.match.winner } : null,
+  match: st.match ? {
+    status: st.match.match.status, phase: st.match.match.phase, round: st.match.match.round,
+    pool: st.match.match.A.pool.slice(), hits: st.match.match.hits, detached: st.match.match.detached, winner: st.match.match.winner,
+  } : null,
 });

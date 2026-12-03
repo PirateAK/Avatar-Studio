@@ -43,6 +43,12 @@ body {
 .arena-kicker { font-size:11px; letter-spacing:.14em; color:var(--muted); margin-right:6px; }
 .arena-bar .input { min-width:0; width:auto; }
 .arena-sep { width:1px; align-self:stretch; background:var(--line); margin:0 2px; }
+.match-pick { display:flex; flex-direction:column; gap:6px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+.match-pick[hidden] { display:none; }
+.mp-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-height:26px; }
+.mp-row .tp-label { min-width:88px; }
+.mp-chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border:1px solid var(--line); border-radius:999px; font-size:12px; cursor:pointer; user-select:none; }
+.mp-chip input { margin:0; }
 
 .arena-stage { position:relative; min-height:0; overflow:hidden; }
 .arena-canvas { display:block; width:100%; height:100%; }

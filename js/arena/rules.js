@@ -5,6 +5,8 @@
    A beast loses when its core part detaches. A beast with no core flagged loses
    when every attached part is gone. */
 
+export const ROUND_PICKS = 3;       // moves a fighter orders for each round
+export const MAX_ROUNDS = 3;        // match ends after this many rounds, or earlier on core loss
 export const TIER_HITS = { green: 3, amber: 6, red: 10 };
 export const ATTACK_AMPLITUDE = 10; // degrees a part must swing in a move to count as attacking
 export const HIT_COOLDOWN_MS = 600;  // same attacker part cannot hit the same target part again this soon
@@ -66,9 +68,15 @@ export function canHit(cooldowns, key, now, cooldownMs = HIT_COOLDOWN_MS) {
   return true;
 }
 
-/** Match result when time runs out: most parts remaining wins, equal is a draw. */
-export function timeoutResult(a, b) {
+/** Match result after the last round: parts still standing, then total hits left. */
+export function standingResult(a, b) {
   const ra = remainingParts(a), rb = remainingParts(b);
-  if (ra === rb) return 'draw';
-  return ra > rb ? 'a' : 'b';
+  if (ra !== rb) return ra > rb ? 'a' : 'b';
+  const ha = totalHits(a), hb = totalHits(b);
+  if (ha === hb) return 'draw';
+  return ha > hb ? 'a' : 'b';
+}
+
+export function totalHits(fighter) {
+  return [...fighter.parts.values()].filter(p => !p.detached).reduce((s, p) => s + p.hits, 0);
 }
