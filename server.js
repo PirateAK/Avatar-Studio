@@ -444,6 +444,22 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+/* Build id changes on every server start. Local asset URLs get ?v=<id> so
+   upstream caches cannot keep serving old css/js under the same URL. */
+const BUILD_ID = Date.now().toString(36);
+const withVersion = (text, ext) => {
+  if (ext === '.html') {
+    return text
+      .replace(/(href=")(styles\.css)(")/g, `$1$2?v=${BUILD_ID}$3`)
+      .replace(/(src=")(js\/[^"?]+\.js)(")/g, `$1$2?v=${BUILD_ID}$3`);
+  }
+  if (ext === '.js') {
+    return text.replace(/((?:\bfrom|\bimport)\s*\(?\s*)(['"])(\.\.?\/[^'"?#]+?\.js)\2/g,
+      (m, pre, q, spec) => `${pre}${q}${spec}?v=${BUILD_ID}${q}`);
+  }
+  return text;
+};
+
 function serveStatic(req, res, url) {
   let p = url.pathname;
   if (p === '/') p = '/index.html';
@@ -457,8 +473,9 @@ function serveStatic(req, res, url) {
   fs.readFile(full, (err, data) => {
     if (err) return fail(res, 404, 'Not found');
     const ext = path.extname(full).toLowerCase();
+    const body = (ext === '.html' || ext === '.js') ? withVersion(data.toString('utf8'), ext) : data;
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
+    res.end(body);
   });
 }
 
