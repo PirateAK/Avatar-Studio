@@ -5,15 +5,17 @@
    Parts on other sides are ignored in this first slice. */
 import * as THREE from './vendor/three/three.module.js';
 import { $ } from './util.js';
+import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
 import { samplePose } from './poses.js';
+import { buildMatch } from './arena/match.js';
 
 const DEG = Math.PI / 180;
 const VIEWS = ['left', 'right', 'front', 'back'];
 const loader = new THREE.TextureLoader();
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0 };
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false };
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
 
 const say = msg => { if (note) note.textContent = msg; };
@@ -60,7 +62,7 @@ function updatePlay() {
 }
 
 async function buildRig() {
-  if (!renderer) return;
+  if (!renderer || st.match) return;
   const token = ++st.token;
   clearRig();
   const snap = assembly.serialize(), v = st.view, rec = viewports.record(v);
@@ -95,6 +97,12 @@ async function buildRig() {
 
 function frame(now) {
   st.raf = requestAnimationFrame(frame);
+  if (st.match) {
+    const line = st.match.match.tick(now);
+    say(line);
+    renderer.render(scene, camera);
+    return;
+  }
   const m = currentMove();
   const live = st.playing && m && m.poses.length >= 2 ? samplePose(m.poses, now - st.t0) : null;
   for (const [id, r] of st.pivots) {
@@ -102,6 +110,55 @@ function frame(now) {
     r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
   }
   renderer.render(scene, camera);
+}
+
+/* ---- NPC match: two library beasts, auto-run, no player input ---- */
+async function libraryBeasts() {
+  const all = await storage.all('library');
+  return all.filter(r => r.beast && (r.kind === 'beast' || r.kind === 'model'));
+}
+
+async function refreshFighters() {
+  const beasts = await libraryBeasts();
+  const a = $('#fightA'), b = $('#fightB');
+  if (!a || !b) return;
+  const keepA = a.value, keepB = b.value;
+  const opts = beasts.map(r => { const o = document.createElement('option'); o.value = r.id; o.textContent = r.name; return o; });
+  for (const sel of [a, b]) sel.replaceChildren(...opts.map(o => o.cloneNode(true)));
+  if (beasts.some(r => r.id === keepA)) a.value = keepA;
+  if (beasts.length > 1) b.value = beasts[1].id;
+  if (beasts.some(r => r.id === keepB)) b.value = keepB;
+  $('#fightStart').disabled = !beasts.length;
+}
+
+async function startMatch() {
+  if (st.matchBusy || !renderer) return;
+  const beasts = await libraryBeasts();
+  const ra = beasts.find(r => r.id === $('#fightA').value), rb = beasts.find(r => r.id === $('#fightB').value);
+  if (!ra || !rb) { say('Pick two beasts from the Library.'); return; }
+  stopMatch(false);
+  st.matchBusy = true; say('Loading beasts…');
+  try {
+    clearRig();
+    const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name);
+    if (built.error) { say(built.error); return; }
+    st.match = built;
+    bodyW = built.match.width; bodyH = built.match.height;
+    fit();
+    $('#fightStart').textContent = 'Stop match';
+  } catch (err) {
+    say(`Match could not start: ${err.message}`);
+  } finally {
+    st.matchBusy = false;
+  }
+}
+
+function stopMatch(rebuild) {
+  if (!st.match) return;
+  st.match.match.dispose();
+  st.match = null;
+  $('#fightStart').textContent = 'Start match';
+  if (rebuild) buildRig();
 }
 
 function start() { if (renderer && !st.raf) st.raf = requestAnimationFrame(frame); }
@@ -126,8 +183,8 @@ export function showScreen(name) {
     const on = b.dataset.screen === name;
     b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on));
   }
-  if (arena) { start(); buildRig(); }
-  else stop();
+  if (arena) { start(); buildRig(); refreshFighters(); }
+  else { stopMatch(false); stop(); }
 }
 
 export function initArena() {
@@ -155,6 +212,8 @@ export function initArena() {
   $('#arenaMove').addEventListener('change', e => { st.move = e.target.value; st.playing = false; updatePlay(); });
   $('#arenaPlay').addEventListener('click', togglePlay);
   $('#arenaRest').addEventListener('click', stop);
+  $('#fightStart').addEventListener('click', () => (st.match ? stopMatch(true) : startMatch()));
+  window.addEventListener('librarychange', () => refreshFighters());
   for (const b of document.querySelectorAll('[data-screen]')) {
     b.addEventListener('click', () => showScreen(b.dataset.screen));
   }
@@ -166,4 +225,5 @@ export const arenaState = () => ({
   pivots: [...st.pivots.entries()].map(([id, r]) => ({ id, deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10 })),
   playing: st.playing,
   move: st.move,
+  match: st.match ? { status: st.match.match.status, hits: st.match.match.hits, detached: st.match.match.detached, winner: st.match.match.winner } : null,
 });

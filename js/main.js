@@ -12,7 +12,7 @@ import { savePrompt } from './library.js';
 import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
-import { initArena } from './arena.js';
+import { initArena, arenaState } from './arena.js';
 import { initWorkbench, setWorkbenchMode } from './workbench.js';
 
 export const state = {
@@ -374,6 +374,7 @@ async function boot() {
   /* test hooks (used by .verify scripts; harmless in normal use) */
   window.__asTestSetStage = src => stage.setImage(src);
   window.__asTestSetView = (v, src) => viewports.setImage(v, src);
+  window.__asArena = arenaState;
   window.__asState = () => ({ view: state.view, busy: state.busy,
     filled: viewports.filledCount(),
     sendDisabled: $('#send').disabled });

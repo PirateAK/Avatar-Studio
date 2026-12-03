@@ -130,7 +130,7 @@ function renderList() {
   const ah=$('#buildAttached');ah.replaceChildren();
   if(!v)ah.append(el('div',{class:'muted tiny',text:'Select a viewport to see attachments.'}));
   else if(!entries.length)ah.append(el('div',{class:'muted tiny',text:`No parts attached to ${v}.`}));
-  else for(const a of entries)ah.append(el('div',{class:'attached-row'},el('span',{class:`tier-dot tier-${a.part.tier}`}),el('span',{class:'attached-name',text:a.part.name}),el('span',{class:'muted tiny',text:`${a.part.hits} hits`}),el('button',{class:'btn tiny',type:'button',text:'Remove',onclick:()=>{const i=listFor(v).findIndex(x=>x.id===a.id);if(i>=0)listFor(v).splice(i,1);ctx.onChange();renderList();draw();}})));
+  else for(const a of entries)ah.append(el('div',{class:'attached-row'},el('span',{class:`tier-dot tier-${a.part.tier}`}),el('span',{class:'attached-name',text:a.part.name}),el('span',{class:'muted tiny',text:`${a.part.hits} hits`}),el('button',{class:`btn tiny${a.core?' is-on':''}`,type:'button',text:a.core?'Core ✓':'Core',title:'Core part: the beast loses when this detaches',onclick:()=>{a.core=!a.core;ctx.onChange();renderList();}}),el('button',{class:'btn tiny',type:'button',text:'Remove',onclick:()=>{const i=listFor(v).findIndex(x=>x.id===a.id);if(i>=0)listFor(v).splice(i,1);ctx.onChange();renderList();draw();}})));
   $('#buildViewLabel').textContent=v?`${v[0].toUpperCase()}${v.slice(1)} build`:'Select a side view';
   $('#buildShowView').disabled = !currentRecord();
   $('#buildCancel').disabled = !st.selected;

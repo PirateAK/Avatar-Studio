@@ -1,0 +1,74 @@
+/* rules.js — pure match rules for the arena. No DOM, no Three.js; unit-tested in node.
+   Hits: a part that moves through a move's keyframes can hit an opponent part whose
+   box it overlaps. Each hit removes one from the target's hit count (tier: green 3,
+   amber 6, red 10). At zero the part detaches at its socket.
+   A beast loses when its core part detaches. A beast with no core flagged loses
+   when every attached part is gone. */
+
+export const TIER_HITS = { green: 3, amber: 6, red: 10 };
+export const ATTACK_AMPLITUDE = 10; // degrees a part must swing in a move to count as attacking
+export const HIT_COOLDOWN_MS = 600;  // same attacker part cannot hit the same target part again this soon
+
+export const hitsFor = part => Number(part.hits) || TIER_HITS[part.tier || 'green'] || TIER_HITS.green;
+
+/** Attachment ids whose angle swings by more than ATTACK_AMPLITUDE across the poses. */
+export function attackingIds(poses) {
+  const out = new Set();
+  if (!poses || poses.length < 2) return out;
+  const keys = new Set(poses.flatMap(p => Object.keys(p.angles || {})));
+  for (const k of keys) {
+    const vals = poses.map(p => p.angles?.[k] ?? 0);
+    if (Math.max(...vals) - Math.min(...vals) > ATTACK_AMPLITUDE) out.add(k);
+  }
+  return out;
+}
+
+/** Axis-aligned boxes {minX,minY,maxX,maxY}; touching edges do not count. */
+export function overlaps(a, b) {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+
+/** Fighter: { parts: Map<id, {id, core, hits, detached}> } */
+export function makeFighter(attachments) {
+  const parts = new Map();
+  for (const a of attachments) {
+    parts.set(a.id, { id: a.id, core: !!a.core, hits: hitsFor(a.part), detached: false });
+  }
+  return { parts };
+}
+
+/** Apply one hit. Returns 'ignored' | 'hit' | 'detached'. */
+export function registerHit(fighter, partId) {
+  const p = fighter.parts.get(partId);
+  if (!p || p.detached) return 'ignored';
+  p.hits -= 1;
+  if (p.hits <= 0) { p.hits = 0; p.detached = true; return 'detached'; }
+  return 'hit';
+}
+
+export function remainingParts(fighter) {
+  return [...fighter.parts.values()].filter(p => !p.detached).length;
+}
+
+/** True when the fighter has lost. A fighter with no parts at all never loses. */
+export function isLost(fighter) {
+  if (fighter.parts.size === 0) return false;
+  const cores = [...fighter.parts.values()].filter(p => p.core);
+  if (cores.length) return cores.some(p => p.detached);
+  return remainingParts(fighter) === 0;
+}
+
+/** Per-pair cooldown. Returns true and records the time when the hit may count. */
+export function canHit(cooldowns, key, now, cooldownMs = HIT_COOLDOWN_MS) {
+  const last = cooldowns.get(key);
+  if (last !== undefined && now - last < cooldownMs) return false;
+  cooldowns.set(key, now);
+  return true;
+}
+
+/** Match result when time runs out: most parts remaining wins, equal is a draw. */
+export function timeoutResult(a, b) {
+  const ra = remainingParts(a), rb = remainingParts(b);
+  if (ra === rb) return 'draw';
+  return ra > rb ? 'a' : 'b';
+}
