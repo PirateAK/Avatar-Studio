@@ -8,11 +8,12 @@ import { storage } from './storage.js';
 import { stage } from './stage.js';
 import { viewports } from './viewports.js';
 import { setup } from './setup.js';
-import { library, savePrompt } from './library.js';
+import { savePrompt } from './library.js';
 import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
 import { initArena } from './arena.js';
+import { initWorkbench, setWorkbenchMode } from './workbench.js';
 
 export const state = {
   ai: { configured: false, mode: 'demo', model: '', detail: '', keyMask: '' },
@@ -269,7 +270,7 @@ function gridChanged() {
 /* ------------------------------------------------------- top-level actions */
 const actions = {
   'open-setup': () => setup.open(refreshBadge),
-  'open-library': () => library.open(state),
+  'open-library': () => setWorkbenchMode('library'),
   'file-open': () => {
     if (dirty) {
       confirmDialog({ title: 'Discard changes?', body: 'This project has unsaved changes. Open another one anyway?' })
@@ -361,6 +362,7 @@ async function boot() {
   });
   initAssembly({ getView: () => state.view, onChange: markDirty });
   initArena();
+  initWorkbench(state);
   viewports.onSelect(v => { state.view = v; refreshPromptButtons(); sockets.refresh(); assembly.refresh(); });
   viewports.onChange(() => { markDirty(); refreshPromptButtons(); });
 

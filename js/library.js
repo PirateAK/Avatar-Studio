@@ -28,35 +28,58 @@ const SAVE_TYPES = ['beast', 'weapon', 'armor', 'shield'];
 const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 
 let tab = 'view';
+let mounted = null;
 /* legacy records were saved as 'model' from the main window; they are beasts */
 const kindOf = r => (r.kind === 'model' ? 'beast' : r.kind);
 
 export const library = {
   open(state) {
+    const ref = {};
     const dlg = openDialog(el('div', { class: 'lib-dialog' },
       el('h3', { text: 'Library' }),
-      el('div', { class: 'seg lib-tabs', role: 'tablist', 'aria-label': 'Library type' },
-        ...Object.keys(LABEL).map(k => el('button', {
-          class: 'seg-btn', type: 'button', role: 'tab', dataset: { tab: k }, text: LABEL[k],
-          onclick: () => { tab = k; syncTabs(dlg); renderList(state, dlg); },
-        }))),
-      el('div', { class: 'tp-row lib-tools' },
-        el('button', { class: 'btn tiny', type: 'button', text: 'Save selected view', onclick: () => saveSelectedView(state, dlg) }),
-        el('button', { class: 'btn tiny', type: 'button', text: 'Save current beast', onclick: () => saveBeast(state, dlg) }),
-        el('select', { class: 'input tiny lib-save-type', 'aria-label': 'Type for main window image' },
-          ...SAVE_TYPES.map(k => el('option', { value: k, text: LABEL[k].replace(/s$/, '') }))),
-        el('button', { class: 'btn tiny', type: 'button', text: 'Save main window', onclick: () => saveMainWindow(state, dlg) }),
-        el('span', { class: 'grow' }),
-        el('button', { class: 'btn tiny', type: 'button', text: 'Add texture from file…', onclick: () => addTexture(state, dlg) }),
-        el('button', { class: 'btn tiny', type: 'button', text: 'Export all (JSON)…', onclick: exportAll })),
-      el('div', { class: 'lib-list' }),
+      ...libraryBody(state, ref),
       el('div', { class: 'dlg-actions' },
         el('button', { class: 'btn', type: 'button', text: 'Close', onclick: () => dlg.close() }))));
-
-    syncTabs(dlg);
-    renderList(state, dlg);
+    Object.assign(ref, dlg);
+    syncTabs(ref);
+    renderList(state, ref);
   },
 };
+
+/** Mount the library into a container (the workbench Library panel). */
+export function mountLibrary(container, state, onClose) {
+  const ref = { node: container, close: onClose };
+  mounted = ref;
+  container.replaceChildren(el('div', { class: 'lib-panel' }, ...libraryBody(state, ref)));
+  syncTabs(ref);
+  renderList(state, ref);
+}
+
+/** Save the selected side into the mounted Library panel. */
+export function saveSideToLibrary(state) {
+  if (mounted) return saveSelectedView(state, mounted);
+}
+
+/** Tabs, tool row and list shared by the dialog and the workbench panel. */
+function libraryBody(state, ref) {
+  return [
+    el('div', { class: 'seg lib-tabs', role: 'tablist', 'aria-label': 'Library type' },
+      ...Object.keys(LABEL).map(k => el('button', {
+        class: 'seg-btn', type: 'button', role: 'tab', dataset: { tab: k }, text: LABEL[k],
+        onclick: () => { tab = k; syncTabs(ref); renderList(state, ref); },
+      }))),
+    el('div', { class: 'tp-row lib-tools' },
+      el('button', { class: 'btn tiny', type: 'button', text: 'Save selected view', onclick: () => saveSelectedView(state, ref) }),
+      el('button', { class: 'btn tiny', type: 'button', text: 'Save current beast', onclick: () => saveBeast(state, ref) }),
+      el('select', { class: 'input tiny lib-save-type', 'aria-label': 'Type for main window image' },
+        ...SAVE_TYPES.map(k => el('option', { value: k, text: LABEL[k].replace(/s$/, '') }))),
+      el('button', { class: 'btn tiny', type: 'button', text: 'Save main window', onclick: () => saveMainWindow(state, ref) }),
+      el('span', { class: 'grow' }),
+      el('button', { class: 'btn tiny', type: 'button', text: 'Add texture from file…', onclick: () => addTexture(state, ref) }),
+      el('button', { class: 'btn tiny', type: 'button', text: 'Export all (JSON)…', onclick: exportAll })),
+    el('div', { class: 'lib-list' }),
+  ];
+}
 
 function syncTabs(dlg) {
   (dlg.node || dlg).querySelectorAll('.lib-tabs .seg-btn').forEach(b => {

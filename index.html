@@ -59,27 +59,6 @@
       </div>
 
       <div class="tp-section">
-        <div class="tp-label">Part cutter</div>
-        <button id="partToggle" class="btn wide" type="button">Start part cutter</button>
-        <input id="partName" class="input" type="text" placeholder="Part name, e.g. left tentacle" disabled>
-        <div class="muted tiny hint" id="partHint" hidden>Drag a box around the part. Click inside it to place the joint, then drag out to size the connector ring.</div>
-        <select id="partTier" class="input" disabled>
-          <option value="green">Green · 3 hits</option>
-          <option value="amber">Amber · 6 hits</option>
-          <option value="red">Red · 10 hits</option>
-        </select>
-        <button id="partSave" class="btn wide" type="button" disabled>Save part</button>
-      </div>
-
-      <div class="tp-section">
-        <div class="tp-label">Attachment sockets</div>
-        <button id="socketToggle" class="btn wide" type="button" disabled>Start socket tool</button>
-        <div class="muted tiny" id="socketInfo">Select a side view first.</div>
-        <div class="muted tiny hint" id="socketHint" hidden>Click empty space to add a socket, then drag to size its ring. Click a ring to select it, drag to move it.</div>
-        <button id="socketDelete" class="btn wide" type="button" disabled>Delete selected socket</button>
-      </div>
-
-      <div class="tp-section">
         <div class="tp-label">Model name</div>
         <input id="modelName" class="input" type="text" placeholder="untitled avatar" autocomplete="off">
       </div>
@@ -89,7 +68,8 @@
     <div id="dragbar" role="separator" aria-orientation="vertical" aria-label="Resize tool pane" title="Drag to resize the tool pane"></div>
 
     <!-- ---- assembled beast parts ---- -->
-    <aside id="buildpane" aria-label="Build as Beast">
+    <!-- ---- workbench: sides, modes and panels (centre-left) ---- -->
+    <aside id="buildpane" aria-label="Workbench">
       <div class="build-pane-head">
         <div><div class="build-kicker">ASSEMBLY BAY</div><div class="build-title">Build as Beast</div></div>
         <div class="tp-row">
@@ -97,8 +77,28 @@
           <button id="buildRefresh" class="btn tiny" type="button" title="Refresh saved parts">↻</button>
         </div>
       </div>
+      <div class="wb-sides" role="group" aria-label="Sides">
+        <button class="wb-side" type="button" data-side="front"><img class="wb-side-img" alt=""><span class="wb-side-name">Front</span></button>
+        <button class="wb-side" type="button" data-side="back"><img class="wb-side-img" alt=""><span class="wb-side-name">Back</span></button>
+        <button class="wb-side" type="button" data-side="left"><img class="wb-side-img" alt=""><span class="wb-side-name">Left</span></button>
+        <button class="wb-side" type="button" data-side="right"><img class="wb-side-img" alt=""><span class="wb-side-name">Right</span></button>
+        <button class="wb-side" type="button" data-side="top"><img class="wb-side-img" alt=""><span class="wb-side-name">Top</span></button>
+        <button class="wb-side" type="button" data-side="bottom"><img class="wb-side-img" alt=""><span class="wb-side-name">Bottom</span></button>
+      </div>
+      <div class="wb-side-actions">
+        <button id="buildShowView" class="btn tiny" type="button" disabled>Show in main</button>
+        <button id="wbSaveSide" class="btn tiny" type="button">Save to library</button>
+        <button id="wbClearSide" class="btn tiny" type="button">Clear side</button>
+      </div>
       <div class="build-view-label" id="buildViewLabel">Select a side view</div>
       <div id="buildSteps" class="build-steps hint" aria-live="polite"></div>
+      <div class="seg wb-modes" role="tablist" aria-label="Workbench mode">
+        <button class="seg-btn is-on" type="button" role="tab" data-mode="build" aria-selected="true">Parts</button>
+        <button class="seg-btn" type="button" role="tab" data-mode="cutter" aria-selected="false">Cutter</button>
+        <button class="seg-btn" type="button" role="tab" data-mode="library" aria-selected="false">Library</button>
+      </div>
+
+      <div class="wb-panel" data-panel="build">
       <label class="tp-label" for="buildTierFilter">Filter by strength</label>
       <select id="buildTierFilter" class="input">
         <option value="all">All tiers</option><option value="green">Green · 3 hits</option>
@@ -106,7 +106,6 @@
       </select>
       <div id="buildHint" class="build-hint hint">Choose a saved part, then click an open socket in the main view.</div>
       <button id="buildCancel" class="btn wide" type="button" disabled>Cancel part selection</button>
-      <button id="buildShowView" class="btn wide" type="button" disabled>Show selected view in main</button>
       <div id="buildPartList" class="build-part-list" aria-label="Saved parts"></div>
       <div class="build-attached-section">
         <div class="build-attached-title">Attached on this side</div>
@@ -128,6 +127,34 @@
           <button id="buildPoseAdd" class="btn tiny" type="button" disabled>Add pose</button>
           <button id="buildPlay" class="btn tiny" type="button" disabled>Play</button>
         </div>
+      </div>
+      </div>
+
+      <div class="wb-panel" data-panel="cutter" hidden>
+        <div class="tp-section">
+          <div class="tp-label">Part cutter</div>
+          <button id="partToggle" class="btn wide" type="button">Start part cutter</button>
+          <input id="partName" class="input" type="text" placeholder="Part name, e.g. left tentacle" disabled>
+          <div class="muted tiny hint" id="partHint" hidden>Drag a box around the part. Click inside it to place the joint, then drag out to size the connector ring.</div>
+          <select id="partTier" class="input" disabled>
+            <option value="green">Green · 3 hits</option>
+            <option value="amber">Amber · 6 hits</option>
+            <option value="red">Red · 10 hits</option>
+          </select>
+          <button id="partSave" class="btn wide" type="button" disabled>Save part</button>
+        </div>
+
+        <div class="tp-section">
+          <div class="tp-label">Attachment sockets</div>
+          <button id="socketToggle" class="btn wide" type="button" disabled>Start socket tool</button>
+          <div class="muted tiny" id="socketInfo">Select a side view first.</div>
+          <div class="muted tiny hint" id="socketHint" hidden>Click empty space to add a socket, then drag to size its ring. Click a ring to select it, drag to move it.</div>
+          <button id="socketDelete" class="btn wide" type="button" disabled>Delete selected socket</button>
+        </div>
+      </div>
+
+      <div class="wb-panel" data-panel="library" hidden>
+        <div id="wbLibrary"></div>
       </div>
     </aside>
 
