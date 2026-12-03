@@ -1,84 +1,129 @@
-/* library.js — storage browser for Avatar Studio: saved views, textures,
-   assembled models. Records live in the IndexedDB `library` store. Saved
-   textures and models can be lifted back onto the stage / into viewports
-   from here. */
+/* library.js — storage browser for Avatar Studio. Records live in the IndexedDB
+   `library` store, grouped by tab (views, beasts, weapons, armor, shields,
+   textures, parts, prompts). Image records keep the full-resolution PNG in
+   `dataUrl` (reload and export use it) and a 256px `thumb` for the card. */
 
 import { $, el, toast, openDialog, confirmDialog, downloadBlob, readAsDataURL } from './util.js';
 import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { stage } from './stage.js';
 
+const LABEL = {
+  view: 'Views', beast: 'Beasts', weapon: 'Weapons', armor: 'Armor', shield: 'Shields',
+  texture: 'Textures', part: 'Parts', prompt: 'Prompts',
+};
+const EMPTY = {
+  view: 'Select a viewport and press “Save selected view”.',
+  beast: 'Build a beast, then press “Save main window” with type Beast.',
+  weapon: 'Make the image in the main window, then “Save main window” with type Weapon.',
+  armor: 'Make the image in the main window, then “Save main window” with type Armor.',
+  shield: 'Make the image in the main window, then “Save main window” with type Shield.',
+  texture: 'Use “Add texture from file…”.',
+  part: 'Cut a part in the Part cutter.',
+  prompt: 'Use “Save prompt” in the prompt bar.',
+};
+const SAVE_TYPES = ['beast', 'weapon', 'armor', 'shield'];
+const VIEWS = ['front', 'back', 'left', 'right', 'top', 'bottom'];
+
+let tab = 'view';
+/* legacy records were saved as 'model' from the main window; they are beasts */
+const kindOf = r => (r.kind === 'model' ? 'beast' : r.kind);
+
 export const library = {
   open(state) {
-    const dlg = openDialog(el('div', { style: 'min-width:560px' },
+    const dlg = openDialog(el('div', { class: 'lib-dialog' },
       el('h3', { text: 'Library' }),
-      el('div', { class: 'tp-row', style: 'margin-bottom:10px' },
-        el('button', { class: 'btn', type: 'button', text: 'Add texture from file…', onclick: () => addTexture(state, dlg) }),
-        el('button', { class: 'btn', type: 'button', text: 'Save selected view', onclick: () => saveSelectedView(state, dlg) }),
-        el('button', { class: 'btn', type: 'button', text: 'Save main window image', onclick: () => saveStageImage(state, dlg) }),
+      el('div', { class: 'seg lib-tabs', role: 'tablist', 'aria-label': 'Library type' },
+        ...Object.keys(LABEL).map(k => el('button', {
+          class: 'seg-btn', type: 'button', role: 'tab', dataset: { tab: k }, text: LABEL[k],
+          onclick: () => { tab = k; syncTabs(dlg); renderList(state, dlg); },
+        }))),
+      el('div', { class: 'tp-row lib-tools' },
+        el('button', { class: 'btn tiny', type: 'button', text: 'Save selected view', onclick: () => saveSelectedView(state, dlg) }),
+        el('select', { class: 'input tiny lib-save-type', 'aria-label': 'Type for main window image' },
+          ...SAVE_TYPES.map(k => el('option', { value: k, text: LABEL[k].replace(/s$/, '') }))),
+        el('button', { class: 'btn tiny', type: 'button', text: 'Save main window', onclick: () => saveMainWindow(state, dlg) }),
         el('span', { class: 'grow' }),
-        el('button', { class: 'btn', type: 'button', text: 'Export all (JSON)…', onclick: exportAll })),
+        el('button', { class: 'btn tiny', type: 'button', text: 'Add texture from file…', onclick: () => addTexture(state, dlg) }),
+        el('button', { class: 'btn tiny', type: 'button', text: 'Export all (JSON)…', onclick: exportAll })),
       el('div', { class: 'lib-list' }),
       el('div', { class: 'dlg-actions' },
         el('button', { class: 'btn', type: 'button', text: 'Close', onclick: () => dlg.close() }))));
 
+    syncTabs(dlg);
     renderList(state, dlg);
   },
 };
 
+function syncTabs(dlg) {
+  (dlg.node || dlg).querySelectorAll('.lib-tabs .seg-btn').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+}
+
 async function renderList(state, dlg) {
-  const list = (dlg.node || dlg).querySelector('.lib-list');
-  const recs = (await storage.all('library')).sort((a, b) => (b.at || 0) - (a.at || 0));
+  const root = dlg.node || dlg;
+  const list = root.querySelector('.lib-list');
+  const all = await storage.all('library');
+
+  const counts = {};
+  for (const r of all) counts[kindOf(r)] = (counts[kindOf(r)] || 0) + 1;
+  root.querySelectorAll('.lib-tabs .seg-btn').forEach(b => {
+    const k = b.dataset.tab;
+    b.textContent = `${LABEL[k]} · ${counts[k] || 0}`;
+  });
+
+  const recs = all.filter(r => kindOf(r) === tab).sort((a, b) => (b.at || 0) - (a.at || 0));
   list.replaceChildren(
-    ...(recs.length ? recs.map(r => el('div', { class: 'tp-row', style: 'border-bottom:1px solid var(--line);padding:6px 0' },
-      el('img', { src: r.dataUrl, style: 'width:64px;height:48px;object-fit:contain;background:#000;border-radius:4px' }),
-      el('div', { style: 'flex:1;min-width:0' },
-        el('div', { text: r.kind === 'part' && r.tier
-          ? `part · ${r.name} · ${r.tier} · ${r.hits} hits`
-          : `${r.kind} · ${r.name}` }),
-        el('div', { class: 'muted tiny', text: new Date(r.at || 0).toLocaleString() })),
-      r.kind === 'texture'
-        ? el('button', { class: 'btn tiny', type: 'button', text: 'To main window', onclick: () => {
-            dlg.close();
-            stage.setImage(r.dataUrl);
-            toast(`“${r.name}” placed in the main window.`, 'ok');
-          } })
-        : null,
-      r.kind === 'view'
-        ? el('button', { class: 'btn tiny', type: 'button', text: 'To viewport', onclick: async () => {
-            const v = r.view || r.name.replace(/\s+view$/i, '').toLowerCase();
-            if (!['front', 'back', 'left', 'right', 'top', 'bottom'].includes(v)) { toast('This view has no viewport.', 'err'); return; }
-            try {
-              await viewports.setImage(v, r.dataUrl);
-              dlg.close();
-              toast(`Placed in the ${v} viewport.`, 'ok');
-            } catch (e) { toast(e.message, 'err'); }
-          } })
-        : null,
-      r.kind === 'prompt'
-        ? el('button', { class: 'btn tiny', type: 'button', text: 'Load prompt', onclick: () => {
-            dlg.close();
-            loadPrompt(r);
-          } })
-      : r.kind === 'texture'
-        ? el('button', { class: 'btn tiny', type: 'button', text: 'Apply to selected view', onclick: async () => {
-            const v = state.view;
-            if (!v || !viewports.has(v)) { toast('Select a filled viewport first.', 'err'); return; }
-            applyTexture(state, dlg, r, v);
-          } })
-        : el('button', { class: 'btn tiny', type: 'button', text: 'To main window', onclick: () => {
-            dlg.close();
-            stage.setImage(r.dataUrl);
-            toast(`“${r.name}” placed in the main window.`, 'ok');
-          } }),
-      el('button', { class: 'btn tiny', type: 'button', text: '⭳', title: 'Download', onclick: () => downloadDataUrl(r) }),
+    ...(recs.length
+      ? recs.map(r => card(r, state, dlg))
+      : [el('div', { class: 'muted lib-empty', text: EMPTY[tab] })]));
+}
+
+function card(r, state, dlg) {
+  const kind = kindOf(r);
+  const name = kind === 'part' && r.tier ? `${r.name} · ${r.tier} · ${r.hits} hits` : r.name;
+  return el('div', { class: 'lib-card' },
+    el('img', { class: 'lib-thumb', src: r.thumb || r.dataUrl, alt: r.name }),
+    el('div', { class: 'lib-name', text: name, title: r.name }),
+    el('div', { class: 'muted tiny', text: new Date(r.at || 0).toLocaleString() }),
+    el('div', { class: 'lib-actions' },
+      ...actions(r, kind, state, dlg),
+      el('button', { class: 'btn tiny', type: 'button', text: '⭳', title: 'Export', onclick: () => exportRecord(r) }),
       el('button', { class: 'btn tiny', type: 'button', text: '✕', title: 'Delete', onclick: async () => {
         if (await confirmDialog({ title: 'Delete from library?', body: `Delete “${r.name}” from the library?` })) {
           await storage.delete('library', r.id);
           renderList(state, dlg);
         }
-      } })))
-    : [el('div', { class: 'muted', text: 'Empty — save views or add textures to build your library.' })]));
+      } })));
+}
+
+function actions(r, kind, state, dlg) {
+  const btn = (text, onclick, title) => el('button', { class: 'btn tiny', type: 'button', text, title, onclick });
+  const toMain = () => btn('To main window', () => {
+    dlg.close();
+    stage.setImage(r.dataUrl);
+    toast(`“${r.name}” placed in the main window.`, 'ok');
+  });
+
+  if (kind === 'view') return [btn('To viewport', async () => {
+    const v = r.view || r.name.replace(/\s+view$/i, '').toLowerCase();
+    if (!VIEWS.includes(v)) { toast('This view has no viewport.', 'err'); return; }
+    try {
+      await viewports.setImage(v, r.dataUrl);
+      dlg.close();
+      toast(`Placed in the ${v} viewport.`, 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  })];
+  if (kind === 'texture') return [toMain(), btn('Apply to selected view', async () => {
+    const v = state.view;
+    if (!v || !viewports.has(v)) { toast('Select a filled viewport first.', 'err'); return; }
+    applyTexture(state, dlg, r, v);
+  })];
+  if (kind === 'prompt') return [btn('Load prompt', () => { dlg.close(); loadPrompt(r); })];
+  return [toMain()];
 }
 
 /** Apply a stored texture to a viewport via the texture-overlay director. */
@@ -99,9 +144,21 @@ async function applyTexture(state, dlg, tex, view) {
   }
 }
 
-async function downloadDataUrl(r) {
+/** Full-resolution download for images; JSON for prompts. */
+async function exportRecord(r) {
+  const base = (r.name || r.kind).replace(/[^\w.-]+/g, '_');
+  if (kindOf(r) === 'prompt') {
+    downloadBlob(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }), `${base}.json`);
+    return;
+  }
   const blob = await (await fetch(r.dataUrl)).blob();
-  downloadBlob(blob, `${r.name.replace(/[^\w.-]+/g, '_')}.png`);
+  downloadBlob(blob, `${base}.png`);
+}
+
+/** Stores the full image and a 256px thumbnail for the card. */
+async function putImage(rec) {
+  rec.thumb = await makeThumb(rec.dataUrl, 256);
+  await storage.put('library', rec);
 }
 
 async function addTexture(state, dlg) {
@@ -113,10 +170,12 @@ async function addTexture(state, dlg) {
     if (!file) return;
     try {
       const dataUrl = await readAsDataURL(file);
-      await storage.put('library', {
+      await putImage({
         id: `tex-${Date.now()}`, kind: 'texture', name: file.name.replace(/\.[a-z]+$/i, ''),
         dataUrl, at: Date.now(),
       });
+      tab = 'texture';
+      syncTabs(dlg);
       toast(`Texture “${file.name}” added.`, 'ok');
       renderList(state, dlg);
     } catch (e) { toast(e.message, 'err'); }
@@ -129,21 +188,24 @@ async function saveSelectedView(state, dlg) {
   if (!v) { toast('Select a viewport first (click its border).', 'err'); return; }
   const rec = viewports.record(v);
   if (!rec?.dataUrl) { toast(`The ${v} viewport is empty.`, 'err'); return; }
-  await storage.put('library', {
+  await putImage({
     id: `view-${Date.now()}`, kind: 'view', view: v, name: `${v} view`, dataUrl: rec.dataUrl, at: Date.now(),
   });
+  tab = 'view';
+  syncTabs(dlg);
   toast(`Saved the ${v} view to the library.`, 'ok');
   renderList(state, dlg);
 }
 
-async function saveStageImage(state, dlg) {
+async function saveMainWindow(state, dlg) {
   const src = stage.image();
   if (!src) { toast('The main window is empty.', 'err'); return; }
-  await storage.put('library', {
-    id: `model-${Date.now()}`, kind: 'model', name: document.getElementById('modelName')?.value.trim() || 'assembled model',
-    dataUrl: src, at: Date.now(),
-  });
-  toast('Saved the main window image to the library.', 'ok');
+  const type = (dlg.node || dlg).querySelector('.lib-save-type').value;
+  const name = document.getElementById('modelName')?.value.trim() || LABEL[type].replace(/s$/, '');
+  await putImage({ id: `${type}-${Date.now()}`, kind: type, name, dataUrl: src, at: Date.now() });
+  tab = type;
+  syncTabs(dlg);
+  toast(`Saved the main window as ${type}.`, 'ok');
   renderList(state, dlg);
 }
 
@@ -161,10 +223,10 @@ export async function savePrompt(state, dlg) {
     director: $('#director').value,
     quality: $('#quality').value,
     target: $('#targetView').value,
-    dataUrl: thumb, at: Date.now(),
+    dataUrl: thumb, thumb, at: Date.now(),
   });
   toast('Prompt saved to the library.', 'ok');
-  if (dlg) renderList(state, dlg);
+  if (dlg) { tab = 'prompt'; syncTabs(dlg); renderList(state, dlg); }
 }
 
 /** Restore a saved prompt into the prompt bar. Events let main.js refresh buttons. */
@@ -197,7 +259,7 @@ function makeThumb(dataUrl, max) {
 async function exportAll() {
   const recs = await storage.all('library');
   const json = JSON.stringify({
-    format: 'avatar-studio-library', version: 1,
+    format: 'avatar-studio-library', version: 2,
     exportedAt: new Date().toISOString(), records: recs,
   }, null, 2);
   downloadBlob(new Blob([json], { type: 'application/json' }),
