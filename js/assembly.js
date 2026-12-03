@@ -6,10 +6,14 @@ import { storage } from './storage.js';
 import { stage } from './stage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
+import { MAX_POSES, ANGLE_LIMIT, makePose, newMove, samplePose } from './poses.js';
 
 const attached = {};
+const moves = [];
+const live = new Map();
 const cache = new Map();
-const st = { parts: [], filter: 'all', selected: null, active: false };
+const st = { parts: [], filter: 'all', selected: null, active: false, move: null, playing: 0, t0: 0 };
+const angleOf = a => (live.has(a.id) ? live.get(a.id) : (a.angle || 0));
 let ctx = { getView: () => null, onChange: () => {} };
 let overlay, g;
 const listFor = v => (attached[v] ||= []);
@@ -56,7 +60,10 @@ function draw() {
   const v=selectedView(), ss=sockets.list(v), entries=listFor(v);
   for (const a of entries) {
     const s=ss.find(x=>x.id===a.socketId), im=imageFor(a.part); if (!s || !im) continue;
-    const ox=s.x-a.part.joint.x, oy=s.y-a.part.joint.y, o=screen(ox,oy), px=screen(ox+1,oy), py=screen(ox,oy+1);
+    const th=angleOf(a)*Math.PI/180, c=Math.cos(th), sn=Math.sin(th), jx=a.part.joint.x, jy=a.part.joint.y;
+    // part pixel (u,v) -> image space: rotate about the joint, then place the joint on the socket
+    const toImg=(u,v)=>{const dx=u-jx,dy=v-jy;return {x:s.x+c*dx-sn*dy,y:s.y+sn*dx+c*dy};};
+    const o=screen(toImg(0,0).x,toImg(0,0).y), px=screen(toImg(1,0).x,toImg(1,0).y), py=screen(toImg(0,1).x,toImg(0,1).y);
     g.setTransform((px.x-o.x)*dpr,(px.y-o.y)*dpr,(py.x-o.x)*dpr,(py.y-o.y)*dpr,o.x*dpr,o.y*dpr);
     g.drawImage(im,0,0,a.part.width,a.part.height);
   }
@@ -78,7 +85,7 @@ function pointer(e) {
   const hit=hitSocket(p);
   if (hit) {
     const part=recordCopy(st.selected);
-    listFor(v).push({id:`att-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,socketId:hit.id,part});
+    listFor(v).push({id:`att-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,socketId:hit.id,angle:0,part});
     st.active=false;overlay.style.pointerEvents='none';overlay.style.cursor='';ctx.onChange();renderList();draw();
     toast(`Attached “${part.name}” to ${v}.`,'ok');
     return;
@@ -116,12 +123,82 @@ function renderList() {
   $('#buildShowView').disabled = !currentRecord();
   $('#buildCancel').disabled = !st.selected;
   $('#buildHint').textContent=st.active?'Selected. Click an open gold socket to attach, or empty space to add a socket.':'Choose a saved part, then click a socket in the main view.';
+  renderAngles();renderPoses();
   draw();
+}
+function allAttachments() { return Object.values(attached).flat(); }
+function currentMove() { return moves.find(m => m.id === st.move) || null; }
+function captureAngles() { const out = {}; for (const a of allAttachments()) out[a.id] = a.angle || 0; return out; }
+function applyPose(p) {
+  for (const a of allAttachments()) a.angle = p.angles[a.id] ?? 0;
+  ctx.onChange(); renderAngles(); draw();
+}
+function stopPlayback() {
+  if (st.playing) cancelAnimationFrame(st.playing);
+  st.playing = 0; live.clear(); renderPoses(); draw();
+}
+function tick(now) {
+  const m = currentMove();
+  if (!m || m.poses.length < 2) return stopPlayback();
+  const p = samplePose(m.poses, now - st.t0);
+  live.clear(); for (const [k, v] of Object.entries(p)) live.set(k, v);
+  draw(); st.playing = requestAnimationFrame(tick);
+}
+function togglePlay() {
+  if (st.playing) return stopPlayback();
+  const m = currentMove();
+  if (!m || m.poses.length < 2) return toast('Add at least 2 poses to play a move.', 'err');
+  st.t0 = performance.now(); st.playing = requestAnimationFrame(tick); renderPoses();
+}
+function renderAngles() {
+  const host = $('#buildAngles'); if (!host) return;
+  const v = selectedView(), entries = v ? listFor(v) : [];
+  host.replaceChildren();
+  if (!entries.length) { host.append(el('div', { class: 'muted tiny', text: 'Attach a part to set its angle.' })); return; }
+  for (const a of entries) {
+    const input = el('input', { type: 'range', min: -ANGLE_LIMIT, max: ANGLE_LIMIT, step: 1, value: a.angle || 0 });
+    const out = el('span', { class: 'muted tiny', text: `${a.angle || 0}°` });
+    input.addEventListener('input', () => {
+      stopPlayback(); a.angle = Number(input.value); out.textContent = `${a.angle}°`; ctx.onChange(); draw();
+    });
+    host.append(el('label', { class: 'angle-row' }, el('span', { class: 'attached-name', text: a.part.name }), input, out));
+  }
+}
+function renderPoses() {
+  const sel = $('#buildMoveSelect'); if (!sel) return;
+  if (!moves.some(m => m.id === st.move)) st.move = moves[0]?.id || null;
+  sel.replaceChildren(...moves.map(m => el('option', { value: m.id, text: `${m.name} (${m.poses.length})` })));
+  sel.value = st.move || '';
+  const m = currentMove(), host = $('#buildPoseList'); host.replaceChildren();
+  if (!m) host.append(el('div', { class: 'muted tiny', text: 'Create a move to start posing.' }));
+  else if (!m.poses.length) host.append(el('div', { class: 'muted tiny', text: 'No poses yet. Set angles, then add a pose.' }));
+  m?.poses.forEach((p, i) => host.append(el('div', { class: 'attached-row' },
+    el('span', { class: 'attached-name', text: `Pose ${i + 1}` }),
+    el('button', { class: 'btn tiny', type: 'button', text: 'Set', onclick: () => { stopPlayback(); applyPose(p); } }),
+    el('button', { class: 'btn tiny', type: 'button', text: 'Remove', onclick: () => { stopPlayback(); m.poses.splice(i, 1); ctx.onChange(); renderPoses(); } }))));
+  $('#buildMoveDelete').disabled = !m;
+  $('#buildPoseAdd').disabled = !m || m.poses.length >= MAX_POSES || !allAttachments().length;
+  $('#buildPlay').disabled = !m || m.poses.length < 2;
+  $('#buildPlay').textContent = st.playing ? 'Stop' : 'Play';
 }
 export const assembly={
   async refresh(){st.parts=await storage.all('library');renderList();draw();},
-  serialize(){const out={};for(const[v,items]of Object.entries(attached))if(items.length)out[v]=items.map(a=>({...a,part:{...a.part,joint:{...a.part.joint}}}));return out;},
-  deserialize(data){for(const k of Object.keys(attached))delete attached[k];for(const[v,items]of Object.entries(data||{}))attached[v]=(items||[]).map(a=>({...a,part:{...a.part,joint:{...a.part.joint}}}));st.selected=null;st.active=false;if(overlay)overlay.style.pointerEvents='none';renderList();draw();},
+  serialize(){
+    const out={attached:{},moves:moves.map(m=>({id:m.id,name:m.name,poses:m.poses.map(p=>makePose(p.angles))}))};
+    for(const[v,items]of Object.entries(attached))if(items.length)out.attached[v]=items.map(a=>({...a,part:{...a.part,joint:{...a.part.joint}}}));
+    return out;
+  },
+  deserialize(data){
+    // Legacy projects stored only the per-view attachment map at the top level.
+    const legacy=!data||(!('attached' in data)&&!('moves' in data));
+    const att=legacy?(data||{}):(data.attached||{}), mv=legacy?[]:(data.moves||[]);
+    for(const k of Object.keys(attached))delete attached[k];
+    for(const[v,items]of Object.entries(att))attached[v]=(items||[]).map(a=>({...a,angle:a.angle||0,part:{...a.part,joint:{...a.part.joint}}}));
+    moves.length=0;moves.push(...mv.map(m=>({id:m.id,name:m.name,poses:(m.poses||[]).map(p=>makePose(p.angles))})));
+    if(st.playing)cancelAnimationFrame(st.playing);st.playing=0;live.clear();
+    st.move=moves[0]?.id||null;st.selected=null;st.active=false;if(overlay)overlay.style.pointerEvents='none';
+    renderList();draw();
+  },
   refreshDraw:draw,
 };
 export function initAssembly(callbacks){
@@ -130,6 +207,11 @@ export function initAssembly(callbacks){
   $('#buildTierFilter').addEventListener('change',e=>{st.filter=e.target.value;st.selected=null;st.active=false;overlay.style.pointerEvents='none';renderList();});
   $('#buildRefresh').addEventListener('click',()=>assembly.refresh());
   $('#buildCancel').addEventListener('click',cancelSelection);
+  $('#buildMoveNew').addEventListener('click',()=>{stopPlayback();const m=newMove(`Move ${moves.length+1}`);moves.push(m);st.move=m.id;ctx.onChange();renderPoses();});
+  $('#buildMoveSelect').addEventListener('change',e=>{stopPlayback();st.move=e.target.value;renderPoses();});
+  $('#buildMoveDelete').addEventListener('click',()=>{stopPlayback();const i=moves.findIndex(m=>m.id===st.move);if(i>=0)moves.splice(i,1);ctx.onChange();renderPoses();});
+  $('#buildPoseAdd').addEventListener('click',()=>{const m=currentMove();if(!m)return;stopPlayback();m.poses.push(makePose(captureAngles()));ctx.onChange();renderPoses();});
+  $('#buildPlay').addEventListener('click',togglePlay);
   $('#buildShowView').addEventListener('click',async()=>{const rec=currentRecord();if(rec?.dataUrl)await stage.setImage(rec.dataUrl);});
   window.addEventListener('resize',draw);stage.onImage(draw);stage.onRender(draw);
   const ro=new ResizeObserver(draw);ro.observe($('#mainwin'));
