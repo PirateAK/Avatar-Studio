@@ -2,7 +2,7 @@
    API calls (/api/*) are never cached: they depend on live credentials and
    return generation results. */
 
-const CACHE = 'avatar-studio-shell-v16';
+const CACHE = 'avatar-studio-shell-v17';
 const ASSETS = [
   './',
   './index.html',
@@ -63,14 +63,14 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  /* everything else: cache-first, then network (and cache the result) */
+  /* everything else: network-first so edits land on reload, cache fallback for offline */
   event.respondWith(
-    caches.match(event.request).then(hit => hit || fetch(event.request).then(r => {
+    fetch(event.request).then(r => {
       if (r.ok && r.type === 'basic') {
         const copy = r.clone();
         caches.open(CACHE).then(c => c.put(event.request, copy));
       }
       return r;
-    }))
+    }).catch(() => caches.match(event.request))
   );
 });
