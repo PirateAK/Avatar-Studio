@@ -457,7 +457,7 @@ function serveStatic(req, res, url) {
   fs.readFile(full, (err, data) => {
     if (err) return fail(res, 404, 'Not found');
     const ext = path.extname(full).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 }
