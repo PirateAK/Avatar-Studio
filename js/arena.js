@@ -568,6 +568,14 @@ export function initArena() {
   }
 }
 
+// Test hook: render the current frame and read it back in the same task
+// (the renderer does not keep its drawing buffer).
+export const arenaSnapshot = () => {
+  if (!renderer || !scene || !camera) return null;
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+
 // Test hook: current rig state, read-only.
 export const arenaState = () => ({
   view: st.view,
