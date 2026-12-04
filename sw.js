@@ -2,7 +2,7 @@
    API calls (/api/*) are never cached: they depend on live credentials and
    return generation results. */
 
-const CACHE = 'avatar-studio-shell-v33';
+const CACHE = 'avatar-studio-shell-v34';
 const ASSETS = [
   './',
   './index.html',
@@ -32,6 +32,8 @@ const ASSETS = [
   './js/arena/rules.js',
   './js/arena/match.js',
   './renders/beast_test/tripo_mech_beast_v1.glb',
+  './js/starter.js',
+  './starter/side_left.png',
 ];
 
 self.addEventListener('install', event => {

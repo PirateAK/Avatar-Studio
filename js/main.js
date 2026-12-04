@@ -14,6 +14,7 @@ import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
 import { initArena, arenaState } from './arena.js';
 import { initModelPreview } from './model-preview.js';
+import { seedStarterBeasts } from './starter.js';
 import { initWorkbench, setWorkbenchMode } from './workbench.js';
 
 export const state = {
@@ -286,6 +287,7 @@ const actions = {
 /* ------------------------------------------------------- boot */
 async function boot() {
   await storage.init();
+  await seedStarterBeasts().catch(err => console.warn('Starter beasts skipped:', err));
 
   /* top bar */
   for (const b of document.querySelectorAll('[data-act]')) {
