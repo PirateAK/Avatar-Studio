@@ -3,7 +3,7 @@
    "View 3D test" button; the renderer and model load lazily on first open. */
 import * as THREE from './vendor/three/three.module.js';
 
-export const TEST_MODEL_URL = './renders/beast_test/tripo_mech_beast_v1.glb';
+export const TEST_MODEL_URL = './renders/beast_test/Beast_1.glb';
 const DEFAULT_VIEW = { radius: 4.1, theta: Math.PI / 4, phi: Math.PI / 2.7 };
 const $ = selector => document.querySelector(selector);
 
