@@ -117,6 +117,8 @@
       <div class="build-attached-section">
         <div class="build-attached-title">Angle on this side</div>
         <div id="buildAngles" class="build-attached-list"></div>
+        <div class="build-attached-title">Whole-body motion</div>
+        <div id="buildBodyMotion" class="build-attached-list"></div>
       </div>
       <details id="trainGroup" class="wb-group build-attached-section">
         <summary class="wb-group-title"><span>Train moves</span></summary>
@@ -187,8 +189,10 @@
   <section id="arena" aria-label="Arena" hidden>
     <div class="arena-bar">
       <div class="arena-kicker">ARENA</div>
+      <button id="modelPreview" class="btn" type="button">View 3D test</button>
       <label class="tp-label" for="arenaView">Side</label>
       <select id="arenaView" class="input"></select>
+      <label class="chk arena-model-toggle"><input id="arena3DBody" type="checkbox" checked> 3D test body (you)</label>
       <label class="tp-label" for="arenaMove">Move</label>
       <select id="arenaMove" class="input" aria-label="Move"></select>
       <button id="arenaPlay" class="btn" type="button" disabled>Play</button>
@@ -219,7 +223,25 @@
     <div id="arenaStage" class="arena-stage"></div>
   </section>
 
-  <!-- ================= prompt bar ================= -->
+  <section id="modelPreviewDialog" class="model-preview" role="dialog" aria-modal="true" aria-labelledby="modelPreviewTitle" hidden>
+    <div class="model-preview__panel">
+      <header class="model-preview__header">
+        <div>
+          <div class="model-preview__eyebrow">TRIPO · MULTI-VIEW TEST</div>
+          <h2 id="modelPreviewTitle">Generated Mech-Beast</h2>
+        </div>
+        <span id="modelStatus" class="model-preview__status" role="status">Preparing preview…</span>
+        <button id="resetView" class="btn" type="button">Reset view</button>
+        <button id="retryModel" class="btn" type="button">Reload model</button>
+        <button id="closeModelPreview" class="btn" type="button" aria-label="Close 3D preview">Close</button>
+      </header>
+      <div id="modelCanvas" class="model-preview__canvas"></div>
+      <footer class="model-preview__footer"><span>Drag to orbit</span><span>Scroll to zoom</span><span>Three orthographic input views · one textured mesh</span></footer>
+    </div>
+  </section>
+</div>
+
+<!-- prompt bar -->
   <footer id="promptbar">
     <div class="pb-row">
       <label class="tp-label" for="director">Director</label>

@@ -9,7 +9,8 @@ import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
-import { samplePose } from './poses.js';
+import { samplePose, sampleBodyPose, BODY_DEFAULTS } from './poses.js';
+import { loadTestModel, fitModelForArena, disposeGlb } from './model-preview.js';
 import { buildMatch } from './arena/match.js';
 import { createEconomy, claimDaily, levelForXp, maxWager, validateWager, addXp, settleWager, XP_REWARDS } from './arena/economy.js';
 
@@ -24,7 +25,7 @@ const plane = (tex, w, h, x, y, z) => {
 };
 const currentMove = () => st.snap?.moves?.find(m => m.id === st.move) || null;
 const pick = { ids: [] };   // the player's ordered picks for the current round
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '' };
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '', bodyRoot: null, model3D: false };
 let wallet = createEconomy(), economyReady = false;
 let activeBeast = null, activeStake = 0, settled = false, settlementPromise = null, resultText = '';
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
@@ -90,8 +91,8 @@ function showWagerError(code) {
 
 function clearRig() {
   if (!rig) return;
-  rig.traverse(o => { o.material?.map?.dispose(); o.material?.dispose(); o.geometry?.dispose(); });
-  scene.remove(rig); rig = null; st.pivots = new Map();
+  disposeGlb(rig);
+  scene.remove(rig); rig = null; st.bodyRoot = null; st.model3D = false; st.pivots = new Map();
 }
 
 function fit() {
@@ -102,8 +103,9 @@ function fit() {
   let halfH = (bodyH * pad) / 2, halfW = halfH * (w / h);
   if (halfW < (bodyW * pad) / 2) { halfW = (bodyW * pad) / 2; halfH = halfW * (h / w); }
   camera.left = -halfW; camera.right = halfW; camera.top = halfH; camera.bottom = -halfH;
-  camera.position.set(bodyW / 2, -bodyH / 2, 100);
+  camera.position.set(bodyW / 2, -bodyH / 2, Math.max(bodyW, bodyH) * 3);
   camera.lookAt(bodyW / 2, -bodyH / 2, 0);
+  camera.far = Math.max(1000, Math.max(bodyW, bodyH) * 8);
   camera.updateProjectionMatrix();
 }
 
@@ -135,8 +137,26 @@ async function buildRig() {
   if (token !== st.token) { bodyTex.dispose(); return; }
   bodyW = bodyTex.image.width; bodyH = bodyTex.image.height;
   const next = new THREE.Group();
-  scene.add(next); rig = next;
-  next.add(plane(bodyTex, bodyW, bodyH, bodyW / 2, -bodyH / 2, 0));
+  const bodyRoot = new THREE.Group();
+  bodyRoot.position.set(bodyW / 2, -bodyH / 2, 0);
+  next.add(bodyRoot);
+  scene.add(next); rig = next; st.bodyRoot = bodyRoot;
+
+  let modelError = '';
+  if ($('#arena3DBody')?.checked) {
+    try {
+      const model = await loadTestModel();
+      if (token !== st.token) { disposeGlb(model); bodyTex.dispose(); return; }
+      const yaws = { left: -Math.PI / 2, right: Math.PI / 2, front: 0, back: Math.PI };
+      bodyRoot.add(fitModelForArena(model, bodyW, bodyH, yaws[v] ?? Math.PI / 2));
+      bodyTex.dispose();
+      st.model3D = true;
+    } catch (error) {
+      modelError = error.message;
+      bodyRoot.add(plane(bodyTex, bodyW, bodyH, 0, 0, 0));
+    }
+  } else bodyRoot.add(plane(bodyTex, bodyW, bodyH, 0, 0, 0));
+
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(bodyW * 3, Math.max(bodyH * 0.02, 4)), new THREE.MeshBasicMaterial({ color: 0x2a2e36 }));
   floor.position.set(bodyW / 2, -bodyH - 2, -1); next.add(floor);
 
@@ -146,14 +166,14 @@ async function buildRig() {
     const tex = await texture(a.part.dataUrl);
     if (token !== st.token) { tex.dispose(); return; }
     const j = a.part.joint, pivot = new THREE.Group();
-    pivot.position.set(s.x, -s.y, 1 + i * 0.01);
+    pivot.position.set(s.x - bodyW / 2, -s.y + bodyH / 2, 1 + i * 0.01);
     pivot.add(plane(tex, a.part.width, a.part.height, a.part.width / 2 - j.x, -(a.part.height / 2 - j.y), 0));
-    next.add(pivot);
+    bodyRoot.add(pivot);
     st.pivots.set(a.id, { pivot, rest: a.angle || 0 });
   }
   const parts = items.length ? `${items.length} part${items.length === 1 ? '' : 's'}` : 'no parts attached';
   const moveHint = (snap.moves || []).length ? '' : ' · no moves yet: add poses in Build (Moves)';
-  say(`${v} side · ${parts}${moveHint}`);
+  say(`${st.model3D ? '3D test body' : modelError ? '2D fallback' : '2D body'} · ${v} side · ${parts}${moveHint}${modelError ? ` · ${modelError}` : ''}`);
   fit();
 }
 
@@ -179,6 +199,11 @@ function frame(now) {
   }
   const m = currentMove();
   const live = st.playing && m && m.poses.length >= 2 ? samplePose(m.poses, now - st.t0) : null;
+  const body = st.playing && m && m.poses.length >= 2 ? sampleBodyPose(m.poses, now - st.t0) : BODY_DEFAULTS;
+  if (st.bodyRoot) {
+    st.bodyRoot.position.set(bodyW / 2 + body.lunge * bodyW * 0.35, -bodyH / 2, 0);
+    st.bodyRoot.rotation.set(0, body.turn * DEG, body.lean * DEG, 'YXZ');
+  }
   for (const [id, r] of st.pivots) {
     const deg = live && id in live ? live[id] : r.rest;
     r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
@@ -275,7 +300,7 @@ async function startMatch() {
     clearRig();
     const recordStatus = $('#arenaRecordStatus');
     if (recordStatus) { recordStatus.textContent = ''; delete recordStatus.dataset.keep; }
-    const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name, $('#fightLevel').value);
+    const built = await buildMatch(scene, ra.beast, rb.beast, ra.name, rb.name, $('#fightLevel').value, $('#arena3DBody').checked);
     if (built.error) {
       activeBeast = null; activeStake = 0; say(built.error); return;
     }
@@ -283,6 +308,7 @@ async function startMatch() {
     stakeDebited = true;
     await persistWallet();
     st.match = built;
+    $('#arena3DBody').disabled = true;
     bodyW = built.match.width; bodyH = built.match.height;
     fit();
     $('#fightStart').textContent = 'Stop match';
@@ -346,6 +372,7 @@ async function stopMatch(rebuild) {
   }
   st.match.match.dispose();
   st.match = null;
+  $('#arena3DBody').disabled = false;
   activeStake = 0; activeBeast = null; settled = false;
   $('#fightStart').textContent = 'Start match';
   st.lastKey = '';
@@ -423,6 +450,10 @@ function stop() {
   if (st.raf) cancelAnimationFrame(st.raf);
   st.raf = 0; st.playing = false; updatePlay();
   for (const r of st.pivots.values()) r.pivot.rotation.z = -r.rest * DEG;
+  if (st.bodyRoot) {
+    st.bodyRoot.position.set(bodyW / 2, -bodyH / 2, 0);
+    st.bodyRoot.rotation.set(0, 0, 0);
+  }
   if (renderer) renderer.render(scene, camera);
 }
 function togglePlay() {
@@ -454,9 +485,14 @@ export function initArena() {
   }
   renderer.setPixelRatio(window.devicePixelRatio || 1);
   renderer.setClearColor(0x14161a, 1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.className = 'arena-canvas';
   host.append(renderer.domElement);
   scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xe8efff, 0x43443e, 1.8));
+  const arenaKey = new THREE.DirectionalLight(0xffedcf, 2.2);
+  arenaKey.position.set(-3, 7, 9);
+  scene.add(arenaKey);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
   new ResizeObserver(() => { fit(); }).observe(host);
 
@@ -470,6 +506,7 @@ export function initArena() {
   $('#arenaPlay').addEventListener('click', togglePlay);
   $('#arenaRest').addEventListener('click', stop);
   $('#fightStart').addEventListener('click', () => (st.match ? stopMatch(true) : startMatch()));
+  $('#arena3DBody').addEventListener('change', () => { st.playing = false; updatePlay(); buildRig(); });
   $('#dailyClaim').addEventListener('click', dailyClaim);
   $('#fightA').addEventListener('change', updateEconomyUI);
   $('#fightWager').addEventListener('input', updateEconomyUI);
@@ -489,6 +526,8 @@ export function initArena() {
 // Test hook: current rig state, read-only.
 export const arenaState = () => ({
   view: st.view,
+  camera: camera ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom, z: camera.position.z, near: camera.near, far: camera.far } : null,
+  bounds: { bodyW, bodyH },
   pivots: [...st.pivots.entries()].map(([id, r]) => ({ id, deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10 })),
   playing: st.playing,
   move: st.move,

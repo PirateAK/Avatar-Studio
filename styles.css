@@ -63,6 +63,29 @@ body {
 
 /* ---------------- top bar ---------------- */
 #topbar {
+
+/* ---------------- Tripo GLB preview ---------------- */
+.model-preview[hidden] { display:none; }
+.model-preview { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:clamp(10px,3vw,34px); background:rgba(5,7,9,.84); backdrop-filter:blur(10px); }
+.model-preview__panel { width:min(1280px,100%); height:min(860px,100%); min-height:360px; display:grid; grid-template-rows:auto 1fr auto; overflow:hidden; border:1px solid #454d50; border-radius:14px; background:#11151a; box-shadow:0 32px 100px #000b; }
+.model-preview__header { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid #343b3e; background:linear-gradient(120deg,#202725,#1b2024 70%); }
+.model-preview__header > div { margin-right:auto; }
+.model-preview__eyebrow { color:#c5a36a; font-size:10px; font-weight:700; letter-spacing:.18em; }
+.model-preview__header h2 { margin:3px 0 0; font-size:17px; font-weight:650; }
+.model-preview__status { color:#aeb6b9; font-size:12px; }
+.model-preview__status[data-state="ok"] { color:#a3d1a7; }
+.model-preview__status[data-state="error"] { color:#f09a91; }
+.model-preview__canvas { min-height:0; overflow:hidden; background:radial-gradient(ellipse at 50% 36%,#2a302f 0%,#151a1e 58%,#101317 100%); }
+.model-canvas { display:block; width:100%; height:100%; cursor:grab; }
+.model-canvas:active { cursor:grabbing; }
+.model-preview__footer { display:flex; gap:20px; padding:9px 16px; border-top:1px solid #343b3e; color:#929b9e; font-size:11px; }
+@media (max-width:700px) {
+  .model-preview__header { flex-wrap:wrap; }
+  .model-preview__header > div { width:100%; }
+  .model-preview__status { flex:1; }
+  .model-preview__footer { justify-content:space-between; gap:8px; flex-wrap:wrap; }
+}
+
   display: flex;
   align-items: center;
   gap: 10px;

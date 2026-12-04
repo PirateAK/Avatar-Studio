@@ -13,6 +13,7 @@ import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
 import { initArena, arenaState } from './arena.js';
+import { initModelPreview } from './model-preview.js';
 import { initWorkbench, setWorkbenchMode } from './workbench.js';
 
 export const state = {
@@ -364,6 +365,7 @@ async function boot() {
   });
   initAssembly({ getView: () => state.view, onChange: markDirty });
   initArena();
+  initModelPreview();
   initWorkbench(state);
   viewports.onSelect(v => { state.view = v; refreshPromptButtons(); sockets.refresh(); assembly.refresh(); });
   viewports.onChange(() => { markDirty(); refreshPromptButtons(); });

@@ -6,13 +6,13 @@ import { storage } from './storage.js';
 import { stage } from './stage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
-import { MAX_POSES, ANGLE_LIMIT, makePose, newMove, samplePose } from './poses.js';
+import { MAX_POSES, ANGLE_LIMIT, BODY_DEFAULTS, BODY_LIMITS, makePose, newMove, samplePose, sampleBodyPose } from './poses.js';
 
 const attached = {};
 const moves = [];
 const live = new Map();
 const cache = new Map();
-const st = { parts: [], filter: 'all', selected: null, active: false, move: null, playing: 0, t0: 0 };
+const st = { parts: [], filter: 'all', selected: null, active: false, move: null, playing: 0, t0: 0, body: { ...BODY_DEFAULTS } };
 const angleOf = a => (live.has(a.id) ? live.get(a.id) : (a.angle || 0));
 let ctx = { getView: () => null, onChange: () => {} };
 let overlay, g;
@@ -135,15 +135,48 @@ function renderList() {
   $('#buildShowView').disabled = !currentRecord();
   $('#buildCancel').disabled = !st.selected;
   $('#buildHint').textContent=st.active?'Selected. Click an open gold socket to attach, or empty space to add a socket.':'Choose a saved part, then click a socket in the main view.';
-  renderAngles();renderPoses();
+  renderAngles();renderBodyChannels();renderPoses();
   const steps=$('#buildSteps'); if(steps) steps.textContent=stepText();
   draw();
 }
 function allAttachments() { return Object.values(attached).flat(); }
 function currentMove() { return moves.find(m => m.id === st.move) || null; }
 function captureAngles() { const out = {}; for (const a of allAttachments()) out[a.id] = a.angle || 0; return out; }
+function capturePose() { return makePose(captureAngles(), st.body); }
+function syncBodyChannels() {
+  for (const key of Object.keys(BODY_DEFAULTS)) {
+    const input = $(`#body-${key}`), output = $(`#body-${key}-value`);
+    if (!input) continue;
+    input.value = String(st.body[key] ?? 0);
+    if (output) output.textContent = key === 'lunge' ? `${(st.body[key] || 0).toFixed(2)}×` : `${Math.round(st.body[key] || 0)}°`;
+  }
+}
+function renderBodyChannels() {
+  const host = $('#buildBodyMotion');
+  if (!host) return;
+  host.replaceChildren();
+  const specs = [
+    ['lunge', 'Lunge', -BODY_LIMITS.lunge, BODY_LIMITS.lunge, 0.05],
+    ['lean', 'Lean', -BODY_LIMITS.lean, BODY_LIMITS.lean, 1],
+    ['turn', 'Turn', -BODY_LIMITS.turn, BODY_LIMITS.turn, 1],
+  ];
+  for (const [key, title, min, max, step] of specs) {
+    const input = el('input', { id: `body-${key}`, type: 'range', min, max, step, value: st.body[key] || 0, 'aria-label': `Body ${title.toLowerCase()}` });
+    const output = el('span', { id: `body-${key}-value`, class: 'muted tiny' });
+    input.addEventListener('input', () => {
+      stopPlayback();
+      st.body[key] = Number(input.value);
+      syncBodyChannels();
+      ctx.onChange();
+    });
+    host.append(el('label', { class: 'angle-row body-motion-row' }, el('span', { class: 'attached-name', text: title }), input, output));
+  }
+  syncBodyChannels();
+}
 function applyPose(p) {
-  for (const a of allAttachments()) a.angle = p.angles[a.id] ?? 0;
+  for (const a of allAttachments()) a.angle = p.angles?.[a.id] ?? 0;
+  st.body = { ...BODY_DEFAULTS, ...(p.body || {}) };
+  syncBodyChannels();
   ctx.onChange(); renderAngles(); draw();
 }
 function stopPlayback() {
@@ -154,6 +187,8 @@ function tick(now) {
   const m = currentMove();
   if (!m || m.poses.length < 2) return stopPlayback();
   const p = samplePose(m.poses, now - st.t0);
+  st.body = sampleBodyPose(m.poses, now - st.t0);
+  syncBodyChannels();
   live.clear(); for (const [k, v] of Object.entries(p)) live.set(k, v);
   draw(); st.playing = requestAnimationFrame(tick);
 }
@@ -194,17 +229,17 @@ function renderPoses() {
     el('span', { class: 'attached-name', text: `Pose ${i + 1}` }),
     el('button', { class: 'btn tiny', type: 'button', text: 'Set', onclick: () => { stopPlayback(); applyPose(p); } }),
     el('button', { class: 'btn tiny', type: 'button', text: 'Update', title: 'Replace this pose with the current angles',
-      onclick: () => { stopPlayback(); p.angles = captureAngles(); ctx.onChange(); renderPoses(); toast(`Pose ${i + 1} updated.`); } }),
+      onclick: () => { stopPlayback(); const next = capturePose(); p.angles = next.angles; p.body = next.body; ctx.onChange(); renderPoses(); toast(`Pose ${i + 1} updated.`); } }),
     el('button', { class: 'btn tiny', type: 'button', text: 'Remove', onclick: () => { stopPlayback(); m.poses.splice(i, 1); ctx.onChange(); renderPoses(); } }))));
   $('#buildMoveDelete').disabled = !m;
-  $('#buildPoseAdd').disabled = !m || m.poses.length >= MAX_POSES || !allAttachments().length;
+  $('#buildPoseAdd').disabled = !m || m.poses.length >= MAX_POSES;
   $('#buildPlay').disabled = !m || m.poses.length < 2;
   $('#buildPlay').textContent = st.playing ? 'Stop' : 'Play';
 }
 export const assembly={
   async refresh(){st.parts=await storage.all('library');renderList();draw();},
   serialize(){
-    const out={attached:{},moves:moves.map(m=>({id:m.id,name:m.name,poses:m.poses.map(p=>makePose(p.angles))}))};
+    const out={attached:{},moves:moves.map(m=>({id:m.id,name:m.name,poses:m.poses.map(p=>makePose(p.angles, p.body))}))};
     for(const[v,items]of Object.entries(attached))if(items.length)out.attached[v]=items.map(a=>({...a,part:{...a.part,joint:{...a.part.joint}}}));
     return out;
   },
@@ -214,7 +249,7 @@ export const assembly={
     const att=legacy?(data||{}):(data.attached||{}), mv=legacy?[]:(data.moves||[]);
     for(const k of Object.keys(attached))delete attached[k];
     for(const[v,items]of Object.entries(att))attached[v]=(items||[]).map(a=>({...a,angle:a.angle||0,part:{...a.part,joint:{...a.part.joint}}}));
-    moves.length=0;moves.push(...mv.map(m=>({id:m.id,name:m.name,poses:(m.poses||[]).map(p=>makePose(p.angles))})));
+    moves.length=0;moves.push(...mv.map(m=>({id:m.id,name:m.name,poses:(m.poses||[]).map(p=>makePose(p.angles, p.body))})));
     if(st.playing)cancelAnimationFrame(st.playing);st.playing=0;live.clear();
     st.move=moves[0]?.id||null;st.selected=null;st.active=false;if(overlay)overlay.style.pointerEvents='none';
     renderList();draw();
@@ -231,7 +266,7 @@ export function initAssembly(callbacks){
   $('#buildMoveSelect').addEventListener('change',e=>{stopPlayback();st.move=e.target.value;renderPoses();});
   $('#buildMoveDelete').addEventListener('click',async()=>{const m=currentMove();if(!m)return;if(!await confirmDialog({title:'Delete move?',body:`Delete “${m.name}” and its ${m.poses.length} pose${m.poses.length===1?'':'s'}? Matches will no longer use it.`,buttons:[{label:'Cancel',value:false},{label:'Delete',value:true,kind:'btn-primary'}]}))return;stopPlayback();const i=moves.indexOf(m);if(i>=0)moves.splice(i,1);st.move=moves[0]?.id||null;ctx.onChange();renderPoses();});
   $('#buildMoveName').addEventListener('change',e=>{const m=currentMove();if(!m)return;const name=e.target.value.trim();if(!name){e.target.value=m.name;return;}m.name=name;ctx.onChange();renderPoses();});
-  $('#buildPoseAdd').addEventListener('click',()=>{const m=currentMove();if(!m)return;stopPlayback();m.poses.push(makePose(captureAngles()));ctx.onChange();renderPoses();});
+  $('#buildPoseAdd').addEventListener('click',()=>{const m=currentMove();if(!m)return;stopPlayback();m.poses.push(capturePose());ctx.onChange();renderPoses();});
   $('#buildPlay').addEventListener('click',togglePlay);
   $('#buildShowView').addEventListener('click',async()=>{const rec=currentRecord();if(rec?.dataUrl)await stage.setImage(rec.dataUrl);});
   window.addEventListener('resize',draw);stage.onImage(draw);stage.onRender(draw);

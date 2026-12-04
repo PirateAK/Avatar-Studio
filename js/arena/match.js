@@ -3,7 +3,8 @@
    parts (those swinging in the current move) are checked against the opponent's parts.
    Rules live in rules.js. Rendering uses the arena's Three.js scene. */
 import * as THREE from '../vendor/three/three.module.js';
-import { samplePose, POSE_SEGMENT_MS } from '../poses.js';
+import { samplePose, sampleBodyPose, BODY_DEFAULTS, POSE_SEGMENT_MS } from '../poses.js';
+import { loadTestModel, fitModelForArena, disposeGlb } from '../model-preview.js';
 import * as R from './rules.js';
 
 const DEG = Math.PI / 180;
@@ -25,36 +26,54 @@ const boxOf = mesh => {
 
 /* One beast on one side. Right faces +x, left faces -x; the fighter on the left of the
    arena faces right, so a left image is mirrored and a right image is not. */
-async function buildFighter({ beast, name, side, mirror, offsetX, maxH, scene }) {
+async function buildFighter({ beast, name, side, mirror, offsetX, maxH, scene, use3D = false, facesRight = true }) {
   const rec = beast.views?.[side];
   const bodyTex = await texture(rec.dataUrl);
   const w = bodyTex.image.width, h = bodyTex.image.height;
   const group = new THREE.Group();
   group.position.set(mirror ? offsetX + w : offsetX, -(maxH - h), 0);
   group.scale.x = mirror ? -1 : 1;
-  group.add(plane(bodyTex, w, h, w / 2, -h / 2, 0));
   scene.add(group);
+
+  const motionRoot = new THREE.Group();
+  motionRoot.position.set(w / 2, -h / 2, 0);
+  group.add(motionRoot);
+  let body3D = false;
+  if (use3D) {
+    try {
+      const model = await loadTestModel();
+      const yaw = (facesRight ? 1 : -1) * (mirror ? -1 : 1) * Math.PI / 2;
+      motionRoot.add(fitModelForArena(model, w, h, yaw));
+      bodyTex.dispose();
+      body3D = true;
+    } catch (error) {
+      console.warn(`Falling back to the 2D body for ${name}:`, error);
+      motionRoot.add(plane(bodyTex, w, h, 0, 0, 0));
+    }
+  } else motionRoot.add(plane(bodyTex, w, h, 0, 0, 0));
 
   const socks = beast.sockets?.[side] || [];
   const attached = (beast.assembly?.attached?.[side] || []).filter(a => socks.some(s => s.id === a.socketId));
   const rig = new Map();
+  const overlayZ = Math.max(w, h) * 0.65;
   for (const [i, a] of attached.entries()) {
     const s = socks.find(x => x.id === a.socketId);
     const tex = await texture(a.part.dataUrl);
     const j = a.part.joint, pivot = new THREE.Group();
-    pivot.position.set(s.x, -s.y, 1 + i * 0.01);
+    pivot.position.set(s.x - w / 2, -s.y + h / 2, overlayZ + i * 0.01);
     const mesh = plane(tex, a.part.width, a.part.height, a.part.width / 2 - j.x, -(a.part.height / 2 - j.y), 0);
     pivot.add(mesh);
-    group.add(pivot);
+    motionRoot.add(pivot);
     rig.set(a.id, { pivot, mesh, rest: a.angle || 0 });
   }
 
   const moves = (beast.assembly?.moves || []).filter(m => m.poses?.length >= 2);
   return {
-    name, group, rig, w, h,
+    name, group, motionRoot, rig, w, h, body3D, mirror,
+    lungeSign: (facesRight ? 1 : -1) * (mirror ? -1 : 1),
     fighter: R.makeFighter(attached),
-    moves,                       // every valid move the beast owns (the pool)
-    pool: moves.map(m => m.id),  // ids chosen for picking; the player can narrow it
+    moves,
+    pool: moves.map(m => m.id),
     queue: [], qi: 0, moveStart: 0, current: null, attacking: new Set(),
   };
 }
@@ -62,8 +81,8 @@ async function buildFighter({ beast, name, side, mirror, offsetX, maxH, scene })
 function detach(F, id) {
   const r = F.rig.get(id);
   if (!r) return;
-  F.group.remove(r.pivot);
-  r.mesh.geometry.dispose(); r.mesh.material.map?.dispose(); r.mesh.material.dispose();
+  F.motionRoot.remove(r.pivot);
+  disposeGlb(r.pivot);
   F.rig.delete(id);
 }
 
@@ -92,14 +111,17 @@ const roundDone = F => F.qi >= F.queue.length;
 
 function applyPose(F, now) {
   const angles = F.current ? samplePose(F.current.poses, now - F.moveStart) : null;
+  const body = F.current ? sampleBodyPose(F.current.poses, now - F.moveStart) : BODY_DEFAULTS;
   for (const [id, r] of F.rig) {
     const deg = angles && id in angles ? angles[id] : r.rest;
     r.pivot.rotation.z = -deg * DEG;
   }
+  F.motionRoot.position.set(F.w / 2 + body.lunge * F.w * 0.35 * F.lungeSign, -F.h / 2, 0);
+  F.motionRoot.rotation.set(0, F.body3D ? body.turn * DEG * (F.mirror ? -1 : 1) : 0, body.lean * DEG * (F.mirror ? -1 : 1), 'YXZ');
 }
 
 /** Build both fighters. Returns null with a reason when a beast cannot fight. */
-export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB = 'Beast B', difficulty = 'standard') {
+export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB = 'Beast B', difficulty = 'standard', useTestBody = false) {
   const level = R.DIFFICULTIES[difficulty] || R.DIFFICULTIES.standard;
   const sideA = beastA.views?.right ? 'right' : beastA.views?.left ? 'left' : null;
   const sideB = beastB.views?.left ? 'left' : beastB.views?.right ? 'right' : null;
@@ -109,13 +131,13 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
   }
 
   // measure the heights first so both fighters share a ground line
-  const measure = async rec => (await texture(rec.dataUrl)).image.height;
+  const measure = async rec => { const tex = await texture(rec.dataUrl); const height = tex.image.height; tex.dispose(); return height; };
   const maxH = Math.max(await measure(beastA.views[sideA]), await measure(beastB.views[sideB]));
 
   const gap = Math.max(maxH * 0.3, 20);
-  const A = await buildFighter({ beast: beastA, name: nameA, side: sideA, mirror: sideA === 'left', offsetX: 0, maxH, scene });
+  const A = await buildFighter({ beast: beastA, name: nameA, side: sideA, mirror: sideA === 'left', offsetX: 0, maxH, scene, use3D: useTestBody, facesRight: true });
   const offsetB = A.w + gap;
-  const B = await buildFighter({ beast: beastB, name: nameB, side: sideB, mirror: sideB === 'right', offsetX: offsetB, maxH, scene });
+  const B = await buildFighter({ beast: beastB, name: nameB, side: sideB, mirror: sideB === 'right', offsetX: offsetB, maxH, scene, facesRight: false });
   const width = offsetB + B.w;
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(width * 1.2, Math.max(maxH * 0.02, 4)),
@@ -173,9 +195,7 @@ export async function buildMatch(scene, beastA, beastB, nameA = 'Beast A', nameB
     },
     dispose() {
       scene.remove(A.group, B.group, floor);
-      for (const F of [A, B]) {
-        F.group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
-      }
+      for (const F of [A, B]) disposeGlb(F.group);
       floor.geometry.dispose(); floor.material.dispose();
     },
   };
