@@ -99,6 +99,20 @@ function hitSocket(p) {
   }
   return best;
 }
+function linkAttachment(a, pid, v, entries) {
+  stopPlayback();
+  if (!pid) {
+    if (a.parent) { a.parent = null; toast(`“${a.part.name}” unlinked — back on its own socket.`); }
+  } else {
+    const parent = entries.find(x => x.id === pid);
+    const anchor = parent ? anchorFor(a, parent, v) : null;
+    if (!parent || !anchor) { toast('Could not link: anchor point missing.', 'err'); renderList(); return; }
+    a.parent = { id: pid, x: anchor.x, y: anchor.y };
+    toast(`“${a.part.name}” linked to “${parent.part.name}”. Its angle is now relative to the parent.`);
+  }
+  ctx.onChange(); renderList(); draw();
+}
+
 function draw() {
   if (!overlay || !g) return; resizeCanvas();
   const dpr = devicePixelRatio || 1;
@@ -194,31 +208,11 @@ function renderList() {
   if(!v)ah.append(el('div',{class:'muted tiny',text:'Select a viewport to see attachments.'}));
   else if(!entries.length)ah.append(el('div',{class:'muted tiny',text:`No parts attached to ${v}.`}));
   else for(const a of entries)ah.append(el('div',{class:'attached-row'},el('span',{class:`tier-dot tier-${a.part.tier}`}),el('span',{class:'attached-name',text:a.part.name}),el('span',{class:'muted tiny',text:`${a.part.hits} hits`}),el('button',{class:`btn tiny${a.core?' is-on':''}`,type:'button',text:a.core?'Core ✓':'Core',title:'Core part: the beast loses when this detaches',onclick:()=>{a.core=!a.core;ctx.onChange();renderList();}}),
-    el('select',{class:'input tiny parent-select','aria-label':`Parent of ${a.part.name}`,title:'Link this part to a parent part: it inherits the parent rotation'},
+    el('select',{class:'input tiny parent-select','aria-label':`Parent of ${a.part.name}`,title:'Link this part to a parent part: it inherits the parent rotation',
+      onchange:e=>linkAttachment(a,e.currentTarget.value,v,entries)},
       el('option',{value:'',text:linkedParentOf(a)?'— body — (unlink)':'— body —'}),
       ...entries.filter(x=>x.id!==a.id&&!wouldCycle(a,x)).map(x=>el('option',{value:x.id,text:`↳ ${x.part.name}`,selected:linkedParentOf(a)?.id===x.id}))),
     el('button',{class:'btn tiny',type:'button',text:'Remove',onclick:()=>{const i=listFor(v).findIndex(x=>x.id===a.id);if(i>=0)listFor(v).splice(i,1);ctx.onChange();renderList();draw();}})));
-  const ahHost=$('#buildAttached');
-  if(ahHost){
-    ahHost.querySelectorAll('.parent-select').forEach(sel=>{
-      const row=sel.closest('.attached-row');
-      const a=row?entries.find(x=>x.part&&x.part.name===row.querySelector('.attached-name')?.textContent):null;
-      if(!a)return;
-      sel.addEventListener('change',()=>{
-        stopPlayback();
-        const pid=sel.value;
-        if(!pid){ if(a.parent){a.parent=null;toast(`“${a.part.name}” unlinked — back on its own socket.`);} }
-        else{
-          const parent=entries.find(x=>x.id===pid);
-          const anchor=parent?anchorFor(a,parent,v):null;
-          if(!parent||!anchor){toast('Could not link: anchor point missing.','err');renderList();return;}
-          a.parent={id:pid,x:anchor.x,y:anchor.y};
-          toast(`“${a.part.name}” linked to “${parent.part.name}”. Its angle is now relative to the parent.`);
-        }
-        ctx.onChange();renderList();draw();
-      });
-    });
-  }
   $('#buildViewLabel').textContent=v?`${v[0].toUpperCase()}${v.slice(1)} build`:'Select a side view';
   $('#buildShowView').disabled = !currentRecord();
   $('#buildCancel').disabled = !st.selected;
