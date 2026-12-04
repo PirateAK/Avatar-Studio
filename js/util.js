@@ -239,7 +239,7 @@ export async function guardUnsaved(hasDirty, saveFn) {
    store forces an upgrade. Records are plain objects keyed by `id`, so a newer
    build's extra fields are carried along untouched. */
 const DB_NAME = 'avatar-studio';
-const STORES = ['projects', 'library', 'session'];
+const STORES = ['projects', 'library', 'session', 'models'];
 let _db = null;
 let _boot = null;                                  // first attach in flight
 let _upgrade = null;                               // in-flight version change, if any

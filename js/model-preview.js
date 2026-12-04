@@ -2,8 +2,11 @@
    parser on top of the vendored Three.js module. Opens from the Arena toolbar
    "View 3D test" button; the renderer and model load lazily on first open. */
 import * as THREE from './vendor/three/three.module.js';
+import { storage } from './storage.js';
 
+export const BUILTIN_MODEL_ID = 'builtin:beast1';
 export const TEST_MODEL_URL = './renders/beast_test/Beast_1.glb';
+const MODEL_SELECTION_KEY = 'arena-model-selection';
 const DEFAULT_VIEW = { radius: 4.1, theta: Math.PI / 4, phi: Math.PI / 2.7 };
 const $ = selector => document.querySelector(selector);
 
@@ -162,14 +165,89 @@ export async function parseGlb(arrayBuffer) {
 }
 
 let testModelBufferPromise = null;
-export async function loadTestModel() {
-  if (!testModelBufferPromise) {
-    testModelBufferPromise = fetch(TEST_MODEL_URL, { cache: 'no-store' }).then(response => {
-      if (!response.ok) throw new Error(`Could not load the model (${response.status}).`);
-      return response.arrayBuffer();
-    }).catch(error => { testModelBufferPromise = null; throw error; });
+export async function listAvailableModels() {
+  const imported = await storage.listModels();
+  return [{ id: BUILTIN_MODEL_ID, name: 'Beast_1 (bundled)', size: 0, builtin: true }, ...imported];
+}
+
+export async function selectedModelId() {
+  const rec = await storage.get('session', MODEL_SELECTION_KEY);
+  const id = rec?.modelId || BUILTIN_MODEL_ID;
+  if (id === BUILTIN_MODEL_ID || (await storage.listModels()).some(model => model.id === id)) return id;
+  return BUILTIN_MODEL_ID;
+}
+
+export async function populateModelSelect(select) {
+  if (!select) return;
+  const models = await listAvailableModels();
+  const selected = await selectedModelId();
+  select.replaceChildren(...models.map(model => {
+    const option = document.createElement('option');
+    option.value = model.id;
+    option.textContent = model.builtin ? model.name : `${model.name} · ${(model.size / 1048576).toFixed(1)} MB`;
+    return option;
+  }));
+  select.value = models.some(model => model.id === selected) ? selected : BUILTIN_MODEL_ID;
+}
+
+export async function selectModel(id) {
+  await storage.put('session', { id: MODEL_SELECTION_KEY, modelId: id });
+  window.dispatchEvent(new CustomEvent('modelselectionchange', { detail: { id } }));
+  return id;
+}
+
+export async function loadModelBuffer(id = null) {
+  const modelId = id || await selectedModelId();
+  if (modelId === BUILTIN_MODEL_ID) {
+    if (!testModelBufferPromise) {
+      testModelBufferPromise = fetch(TEST_MODEL_URL, { cache: 'no-store' }).then(response => {
+        if (!response.ok) throw new Error(`Could not load the model (${response.status}).`);
+        return response.arrayBuffer();
+      }).catch(error => { testModelBufferPromise = null; throw error; });
+    }
+    return (await testModelBufferPromise).slice(0);
   }
-  return parseGlb((await testModelBufferPromise).slice(0));
+  const record = await storage.getModel(modelId);
+  if (!record?.data) throw new Error('This saved model is missing. Remove it from the Library and import it again.');
+  return record.data instanceof Blob ? record.data.arrayBuffer() : record.data.slice(0);
+}
+
+export async function loadTestModel(modelId = null) {
+  return parseGlb(await loadModelBuffer(modelId));
+}
+
+export async function renderModelThumbnail(buffer) {
+  const model = await parseGlb(buffer.slice(0));
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.setSize(256, 192, false);
+    renderer.setPixelRatio(1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setClearColor(0x14181d, 0);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xe8efff, 0x43443e, 1.8));
+    const key = new THREE.DirectionalLight(0xffedcf, 2.2);
+    key.position.set(3, 5, 6); scene.add(key);
+    scene.add(model);
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const extent = Math.max(size.x, size.y, size.z, 0.001);
+    const scale = 1.7 / extent;
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+    scene.updateMatrixWorld(true);
+    const camera = new THREE.PerspectiveCamera(36, 256 / 192, 0.01, 100);
+    camera.position.set(2.5, 1.7, 3.2);
+    camera.lookAt(0, 0, 0);
+    renderer.render(scene, camera);
+    return { thumb: renderer.domElement.toDataURL('image/jpeg', 0.72), size };
+  } finally {
+    renderer?.dispose();
+    disposeGlb(model);
+  }
 }
 
 export function fitModelForArena(model, width, height, yaw = 0) {
@@ -341,13 +419,14 @@ function disposeModel(state) {
   state.modelRoot = null;
 }
 
-async function loadModel(state, setStatus, reloadButton) {
-  setStatus('Loading generated GLB…');
+async function loadModel(state, setStatus, reloadButton, modelId = null) {
+  setStatus('Loading selected GLB…');
   reloadButton.disabled = true;
   try {
-    const response = await fetch(TEST_MODEL_URL, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Could not load the model (${response.status}).`);
-    const next = await parseGlb(await response.arrayBuffer());
+    const id = modelId || await selectedModelId();
+    const choices = await listAvailableModels();
+    const choice = choices.find(item => item.id === id) || choices[0];
+    const next = await loadTestModel(id);
     disposeModel(state);
     state.modelRoot = next;
     state.scene.add(next);
@@ -364,10 +443,11 @@ async function loadModel(state, setStatus, reloadButton) {
     state.grid.position.y = floorY - 0.008;
     state.target.set(0, Math.max(size.y * scale * 0.48, 0.7), 0);
     state.resetView();
+    $('#modelPreviewTitle').textContent = choice.name;
     setStatus(`Loaded · ${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} model units`, 'ok');
   } catch (error) {
     console.error(error);
-    setStatus(`${error.message} Check that the dev server is running.`, 'error');
+    setStatus(`${error.message}`, 'error');
   } finally {
     reloadButton.disabled = false;
   }
@@ -383,6 +463,7 @@ export function initModelPreview() {
   const closeButton = $('#closeModelPreview');
   const resetButton = $('#resetView');
   const reloadButton = $('#retryModel');
+  const modelSelect = $('#previewModelSelect');
   if (!openButton || !dialog || !host) return;
 
   const setStatus = (text, kind = '') => {
@@ -390,15 +471,22 @@ export function initModelPreview() {
     status.dataset.state = kind;
   };
 
-  let loaded = false;
+  let loadedModelId = '';
+
+  const refreshSelects = async () => {
+    await populateModelSelect(modelSelect);
+    await populateModelSelect($('#arena3DModel'));
+  };
+  refreshSelects();
 
   const open = async () => {
     dialog.hidden = false;
     if (!viewer) viewer = createViewer(host);
     viewer.start();
-    if (!loaded) {
-      loaded = true;
-      await loadModel(viewer, setStatus, reloadButton);
+    const id = await selectedModelId();
+    if (loadedModelId !== id) {
+      loadedModelId = id;
+      await loadModel(viewer, setStatus, reloadButton, id);
     }
     closeButton.focus();
   };
@@ -411,14 +499,31 @@ export function initModelPreview() {
 
   openButton.addEventListener('click', open);
   closeButton.addEventListener('click', close);
+  modelSelect?.addEventListener('change', () => selectModel(modelSelect.value));
+  window.addEventListener('modelselectionchange', async event => {
+    await refreshSelects();
+    const id = event.detail?.id || await selectedModelId();
+    if (viewer && !dialog.hidden) {
+      loadedModelId = id;
+      await loadModel(viewer, setStatus, reloadButton, id);
+    }
+  });
+  window.addEventListener('librarychange', refreshSelects);
   resetButton.addEventListener('click', () => viewer?.resetView());
-  reloadButton.addEventListener('click', () => {
-    if (viewer) loadModel(viewer, setStatus, reloadButton);
+  reloadButton.addEventListener('click', async () => {
+    if (viewer) {
+      loadedModelId = await selectedModelId();
+      loadModel(viewer, setStatus, reloadButton, loadedModelId);
+    }
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !dialog.hidden) close();
   });
 
-  const observer = new ResizeObserver(() => viewer?.fit());
+  let resizeFrame = 0;
+  const observer = new ResizeObserver(() => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; viewer?.fit(); });
+  });
   observer.observe(host);
 }

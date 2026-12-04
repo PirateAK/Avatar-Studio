@@ -270,7 +270,12 @@ export function initAssembly(callbacks){
   $('#buildPlay').addEventListener('click',togglePlay);
   $('#buildShowView').addEventListener('click',async()=>{const rec=currentRecord();if(rec?.dataUrl)await stage.setImage(rec.dataUrl);});
   window.addEventListener('resize',draw);stage.onImage(draw);stage.onRender(draw);
-  const ro=new ResizeObserver(draw);ro.observe($('#mainwin'));
+  let resizeDrawFrame = 0;
+  const ro = new ResizeObserver(() => {
+    if (resizeDrawFrame) return;
+    resizeDrawFrame = requestAnimationFrame(() => { resizeDrawFrame = 0; draw(); });
+  });
+  ro.observe($('#mainwin'));
   viewports.onChange(()=>{renderList();draw();});
   window.addEventListener('librarychange',()=>assembly.refresh());
   viewports.onSelect(()=>{st.selected=null;st.active=false;overlay.style.pointerEvents='none';renderList();draw();});

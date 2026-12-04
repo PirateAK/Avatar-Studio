@@ -72,6 +72,9 @@ body {
 .model-preview__header > div { margin-right:auto; }
 .model-preview__eyebrow { color:#c5a36a; font-size:10px; font-weight:700; letter-spacing:.18em; }
 .model-preview__header h2 { margin:3px 0 0; font-size:17px; font-weight:650; }
+.model-preview__picker { display:inline-flex; align-items:center; gap:6px; color:#aeb6b9; font-size:12px; white-space:nowrap; }
+.model-preview__picker .input { max-width:180px; }
+.arena-model-select { max-width:170px; }
 .model-preview__status { color:#aeb6b9; font-size:12px; }
 .model-preview__status[data-state="ok"] { color:#a3d1a7; }
 .model-preview__status[data-state="error"] { color:#f09a91; }

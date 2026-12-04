@@ -10,7 +10,7 @@ import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
 import { samplePose, sampleBodyPose, BODY_DEFAULTS } from './poses.js';
-import { loadTestModel, fitModelForArena, disposeGlb } from './model-preview.js';
+import { loadTestModel, fitModelForArena, disposeGlb, selectModel, populateModelSelect } from './model-preview.js';
 import { buildMatch } from './arena/match.js';
 import { createEconomy, claimDaily, levelForXp, maxWager, validateWager, addXp, settleWager, XP_REWARDS } from './arena/economy.js';
 
@@ -309,6 +309,7 @@ async function startMatch() {
     await persistWallet();
     st.match = built;
     $('#arena3DBody').disabled = true;
+    $('#arena3DModel').disabled = true;
     bodyW = built.match.width; bodyH = built.match.height;
     fit();
     $('#fightStart').textContent = 'Stop match';
@@ -373,6 +374,7 @@ async function stopMatch(rebuild) {
   st.match.match.dispose();
   st.match = null;
   $('#arena3DBody').disabled = false;
+  $('#arena3DModel').disabled = false;
   activeStake = 0; activeBeast = null; settled = false;
   $('#fightStart').textContent = 'Start match';
   st.lastKey = '';
@@ -494,7 +496,12 @@ export function initArena() {
   arenaKey.position.set(-3, 7, 9);
   scene.add(arenaKey);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
-  new ResizeObserver(() => { fit(); }).observe(host);
+  let resizeFrame = 0;
+  const resizeObserver = new ResizeObserver(() => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; fit(); });
+  });
+  resizeObserver.observe(host);
 
   const sel = $('#arenaView');
   sel.replaceChildren(...VIEWS.map(v => {
@@ -506,6 +513,14 @@ export function initArena() {
   $('#arenaPlay').addEventListener('click', togglePlay);
   $('#arenaRest').addEventListener('click', stop);
   $('#fightStart').addEventListener('click', () => (st.match ? stopMatch(true) : startMatch()));
+  const modelSelect = $('#arena3DModel');
+  populateModelSelect(modelSelect);
+  modelSelect.addEventListener('change', () => selectModel(modelSelect.value));
+  window.addEventListener('modelselectionchange', async () => {
+    await populateModelSelect(modelSelect);
+    if (!st.match) buildRig();
+  });
+  window.addEventListener('librarychange', () => { refreshFighters(); populateModelSelect(modelSelect); });
   $('#arena3DBody').addEventListener('change', () => { st.playing = false; updatePlay(); buildRig(); });
   $('#dailyClaim').addEventListener('click', dailyClaim);
   $('#fightA').addEventListener('change', updateEconomyUI);
@@ -517,7 +532,6 @@ export function initArena() {
     else startRecording();
   });
   updateRecordControl();
-  window.addEventListener('librarychange', () => { refreshFighters(); });
   for (const b of document.querySelectorAll('[data-screen]')) {
     b.addEventListener('click', () => showScreen(b.dataset.screen));
   }

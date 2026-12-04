@@ -190,6 +190,8 @@
     <div class="arena-bar">
       <div class="arena-kicker">ARENA</div>
       <button id="modelPreview" class="btn" type="button">View 3D test</button>
+      <label class="tp-label" for="arena3DModel">3D model</label>
+      <select id="arena3DModel" class="input arena-model-select" aria-label="3D model"></select>
       <label class="tp-label" for="arenaView">Side</label>
       <select id="arenaView" class="input"></select>
       <label class="chk arena-model-toggle"><input id="arena3DBody" type="checkbox" checked> 3D test body (you)</label>
@@ -230,6 +232,9 @@
           <div class="model-preview__eyebrow">TRIPO · MULTI-VIEW TEST</div>
           <h2 id="modelPreviewTitle">Generated Mech-Beast</h2>
         </div>
+        <label class="model-preview__picker" for="previewModelSelect">Model
+          <select id="previewModelSelect" class="input tiny" aria-label="3D preview model"></select>
+        </label>
         <span id="modelStatus" class="model-preview__status" role="status">Preparing preview…</span>
         <button id="resetView" class="btn" type="button">Reset view</button>
         <button id="retryModel" class="btn" type="button">Reload model</button>
