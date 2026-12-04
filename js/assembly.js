@@ -99,17 +99,83 @@ function hitSocket(p) {
   }
   return best;
 }
+/* ---- pose conversion for parent links ----
+   Rendered angle = own angle + every ancestor's angle (what the arena nests).
+   Link stores local = rendered − parent rendered per keyframe and at rest, so the
+   on-screen pose does not change. Unlink reverses it. Nothing is clamped: if any
+   converted value leaves ±ANGLE_LIMIT the whole change is refused and reported. */
+const CONVERT_DP = 1000;
+const roundDeg = v => Math.round(v * CONVERT_DP) / CONVERT_DP;
+
+function ancestorsOf(a, entries) {
+  const byId = new Map(entries.map(x => [x.id, x]));
+  const out = [a], seen = new Set([a.id]);
+  let cur = a;
+  while (out.length < PARENT_CHAIN_MAX) {
+    const p = linkedParentOf(cur), nx = p && byId.get(p.id);
+    if (!nx || seen.has(nx.id)) break;
+    out.push(nx); seen.add(nx.id); cur = nx;
+  }
+  return out;
+}
+
+/* an attachment's stored angle at one context, read the way playback reads it:
+   key in this pose → that value; key absent from every pose of the move → rest angle;
+   key absent from this pose but present in others → 0 (samplePose). m/pose null = rest. */
+function localAt(x, m, pose) {
+  if (!pose) return x.angle || 0;
+  if (pose.angles && x.id in pose.angles) return pose.angles[x.id] ?? 0;
+  const inMove = m.poses.some(p => p.angles && x.id in p.angles);
+  return inMove ? 0 : (x.angle || 0);
+}
+
+function renderedAt(a, m, pose, entries) {
+  return ancestorsOf(a, entries).reduce((s, x) => s + localAt(x, m, pose), 0);
+}
+
+/* compute every converted value for `a` under new parent `target` (null = unlink).
+   Pure: reads state, changes nothing. Returns { rest, perMove, problems }. */
+function planConversion(a, target, entries) {
+  const problems = [];
+  const conv = (m, pose, label) => {
+    const wc = renderedAt(a, m, pose, entries);
+    const wp = target ? renderedAt(target, m, pose, entries) : 0;
+    const v = roundDeg(wc - wp);
+    if (Math.abs(v) > ANGLE_LIMIT) problems.push({ label, value: v });
+    return v;
+  };
+  const rest = conv(null, null, 'rest pose');
+  const perMove = moves.map(m => ({ m, values: m.poses.map((p, i) => conv(m, p, `${m.name} · pose ${i + 1}`)) }));
+  return { rest, perMove, problems };
+}
+
+function applyConversion(a, target, plan) {
+  a.angle = plan.rest;
+  for (const { m, values } of plan.perMove)
+    m.poses.forEach((p, i) => { p.angles = { ...(p.angles || {}), [a.id]: values[i] }; });
+}
+
 function linkAttachment(a, pid, v, entries) {
   stopPlayback();
-  if (!pid) {
-    if (a.parent) { a.parent = null; toast(`“${a.part.name}” unlinked — back on its own socket.`); }
-  } else {
-    const parent = entries.find(x => x.id === pid);
-    const anchor = parent ? anchorFor(a, parent, v) : null;
-    if (!parent || !anchor) { toast('Could not link: anchor point missing.', 'err'); renderList(); return; }
-    a.parent = { id: pid, x: anchor.x, y: anchor.y };
-    toast(`“${a.part.name}” linked to “${parent.part.name}”. Its angle is now relative to the parent.`);
+  const target = pid ? entries.find(x => x.id === pid) : null;
+  let anchor = null;
+  if (pid) {
+    anchor = target ? anchorFor(a, target, v) : null;
+    if (!target || !anchor) { toast('Could not link: anchor point missing.', 'err'); renderList(); return; }
+  } else if (!a.parent) return;
+
+  const plan = planConversion(a, target, entries);
+  if (plan.problems.length) {
+    const shown = plan.problems.slice(0, 4).map(p => `${p.label} = ${p.value}°`).join(', ');
+    const more = plan.problems.length > 4 ? ` (+${plan.problems.length - 4} more)` : '';
+    toast(`Not ${pid ? 'linked' : 'unlinked'}: “${a.part.name}” would exceed ±${ANGLE_LIMIT}° at ${shown}${more}. Nothing changed.`, 'err');
+    renderList(); return;
   }
+  applyConversion(a, target, plan);
+  a.parent = target ? { id: target.id, x: anchor.x, y: anchor.y } : null;
+  toast(target
+    ? `“${a.part.name}” linked to “${target.part.name}”. Angles converted to relative; pose unchanged.`
+    : `“${a.part.name}” unlinked — angles converted back to body-relative; pose unchanged.`);
   ctx.onChange(); renderList(); draw();
 }
 

@@ -9,7 +9,7 @@ import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
-import { samplePose, sampleBodyPose, BODY_DEFAULTS } from './poses.js';
+import { samplePose, sampleBodyPose, BODY_DEFAULTS, POSE_SEGMENT_MS } from './poses.js';
 import { loadTestModel, fitModelForArena, disposeGlb, selectModel, populateModelSelect } from './model-preview.js';
 import { buildMatch } from './arena/match.js';
 import { createEconomy, claimDaily, levelForXp, maxWager, validateWager, addXp, settleWager, XP_REWARDS } from './arena/economy.js';
@@ -25,7 +25,7 @@ const plane = (tex, w, h, x, y, z) => {
 };
 const currentMove = () => st.snap?.moves?.find(m => m.id === st.move) || null;
 const pick = { ids: [] };   // the player's ordered picks for the current round
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '', bodyRoot: null, model3D: false };
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '', bodyRoot: null, model3D: false, frame: null };
 let wallet = createEconomy(), economyReady = false;
 let activeBeast = null, activeStake = 0, settled = false, settlementPromise = null, resultText = '';
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
@@ -92,22 +92,61 @@ function showWagerError(code) {
 function clearRig() {
   if (!rig) return;
   disposeGlb(rig);
-  scene.remove(rig); rig = null; st.bodyRoot = null; st.model3D = false; st.pivots = new Map();
+  scene.remove(rig); rig = null; st.bodyRoot = null; st.model3D = false; st.pivots = new Map(); st.frame = null;
 }
 
+/* Camera frame: the posed envelope when a rig is built (body box united with every
+   part's bounds over the rest pose and every move), else the body image box. */
 function fit() {
   if (!renderer || !host || !bodyW) return;
   const w = host.clientWidth || 1, h = host.clientHeight || 1;
   renderer.setSize(w, h, false);
+  const box = st.frame || { minX: 0, minY: -bodyH, maxX: bodyW, maxY: 0 };
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  const bw = box.maxX - box.minX, bh = box.maxY - box.minY;
   const pad = 1.2;
-  let halfH = (bodyH * pad) / 2, halfW = halfH * (w / h);
-  if (halfW < (bodyW * pad) / 2) { halfW = (bodyW * pad) / 2; halfH = halfW * (h / w); }
+  let halfH = (bh * pad) / 2, halfW = halfH * (w / h);
+  if (halfW < (bw * pad) / 2) { halfW = (bw * pad) / 2; halfH = halfW * (h / w); }
   camera.left = -halfW; camera.right = halfW; camera.top = halfH; camera.bottom = -halfH;
-  camera.position.set(bodyW / 2, -bodyH / 2, Math.max(bodyW, bodyH) * 3);
-  camera.lookAt(bodyW / 2, -bodyH / 2, 0);
-  camera.far = Math.max(1000, Math.max(bodyW, bodyH) * 8);
+  camera.position.set(cx, cy, Math.max(bw, bh) * 3);
+  camera.lookAt(cx, cy, 0);
+  camera.far = Math.max(1000, Math.max(bw, bh) * 8);
   camera.updateProjectionMatrix();
 }
+
+/* Apply one frame of posing: body channels, then every pivot. Playback and the
+   envelope sampler both use this, so the measured bounds match what plays. */
+function setRigFrame(live, body) {
+  if (st.bodyRoot) {
+    st.bodyRoot.position.set(bodyW / 2 + body.lunge * bodyW * 0.35, -bodyH / 2, 0);
+    st.bodyRoot.rotation.set(0, body.turn * DEG, body.lean * DEG, 'YXZ');
+  }
+  for (const [id, r] of st.pivots) {
+    const deg = live && id in live ? live[id] : r.rest;
+    r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
+  }
+}
+
+const ENVELOPE_STEP_MS = 40;
+/* Union of the body and all parts over the rest pose and every playable move,
+   sampled along each loop so no in-between pose leaves the frame. */
+function postureEnvelope(moves) {
+  const box = new THREE.Box3(new THREE.Vector3(0, -bodyH, -1), new THREE.Vector3(bodyW, 0, 1));
+  const sample = (live, body) => {
+    setRigFrame(live, body);
+    st.bodyRoot.updateMatrixWorld(true);
+    box.union(new THREE.Box3().setFromObject(st.bodyRoot, !st.model3D));
+  };
+  sample(null, BODY_DEFAULTS);
+  for (const m of moves || []) {
+    if (!m.poses || m.poses.length < 2) continue;
+    const period = m.poses.length * POSE_SEGMENT_MS;
+    for (let t = 0; t < period; t += ENVELOPE_STEP_MS) sample(samplePose(m.poses, t), sampleBodyPose(m.poses, t));
+  }
+  setRigFrame(null, BODY_DEFAULTS);
+  st.frame = { minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y };
+}
+
 
 function refreshMoves() {
   const sel = $('#arenaMove'); if (!sel) return;
@@ -205,6 +244,7 @@ async function buildRig() {
   const parts = items.length ? `${items.length} part${items.length === 1 ? '' : 's'}` : 'no parts attached';
   const moveHint = (snap.moves || []).length ? '' : ' · no moves yet: add poses in Build (Moves)';
   say(`${st.model3D ? '3D test body' : modelError ? '2D fallback' : '2D body'} · ${v} side · ${parts}${moveHint}${modelError ? ` · ${modelError}` : ''}`);
+  postureEnvelope(snap.moves);
   fit();
 }
 
@@ -231,14 +271,7 @@ function frame(now) {
   const m = currentMove();
   const live = st.playing && m && m.poses.length >= 2 ? samplePose(m.poses, now - st.t0) : null;
   const body = st.playing && m && m.poses.length >= 2 ? sampleBodyPose(m.poses, now - st.t0) : BODY_DEFAULTS;
-  if (st.bodyRoot) {
-    st.bodyRoot.position.set(bodyW / 2 + body.lunge * bodyW * 0.35, -bodyH / 2, 0);
-    st.bodyRoot.rotation.set(0, body.turn * DEG, body.lean * DEG, 'YXZ');
-  }
-  for (const [id, r] of st.pivots) {
-    const deg = live && id in live ? live[id] : r.rest;
-    r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
-  }
+  setRigFrame(live, body);
   renderer.render(scene, camera);
 }
 
@@ -342,6 +375,7 @@ async function startMatch() {
     $('#arena3DBody').disabled = true;
     $('#arena3DModel').disabled = true;
     bodyW = built.match.width; bodyH = built.match.height;
+    st.frame = null;   // match rigs are framed on the body box; no posed envelope yet
     fit();
     $('#fightStart').textContent = 'Stop match';
     renderPick();
@@ -579,8 +613,9 @@ export const arenaSnapshot = () => {
 // Test hook: current rig state, read-only.
 export const arenaState = () => ({
   view: st.view,
-  camera: camera ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom, z: camera.position.z, near: camera.near, far: camera.far } : null,
+  camera: camera ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom, x: camera.position.x, y: camera.position.y, z: camera.position.z, near: camera.near, far: camera.far } : null,
   bounds: { bodyW, bodyH },
+  frame: st.frame,
   pivots: (() => { rig?.updateMatrixWorld(true); return [...st.pivots.entries()]; })().map(([id, r]) => {
     const wp = r.pivot.getWorldPosition(new THREE.Vector3());
     const up = r.pivot.parent;
