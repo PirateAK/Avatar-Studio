@@ -610,6 +610,35 @@ export const arenaSnapshot = () => {
   return renderer.domElement.toDataURL('image/png');
 };
 
+// Test hook: sweep a move's playback. Each step uses the same samplePose /
+// sampleBodyPose / setRigFrame path as frame(). Returns, per step, the world-space
+// bounds of every visible part and body plane (corners of each mesh, precise), plus
+// the camera frustum in world space. The floor (rig root, not bodyRoot) is excluded.
+export const arenaSweep = (moveId, stepMs = 20) => {
+  const m = st.snap?.moves?.find(x => x.id === moveId);
+  if (!m || !rig || !st.bodyRoot || !camera || m.poses.length < 2) return null;
+  const period = m.poses.length * POSE_SEGMENT_MS;
+  const samples = [];
+  const corner = new THREE.Vector3();
+  for (let t = 0; t <= period; t += stepMs) {
+    setRigFrame(samplePose(m.poses, t), sampleBodyPose(m.poses, t));
+    rig.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    st.bodyRoot.traverse(o => {
+      if (!o.isMesh || !o.geometry) return;
+      o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) {
+        box.expandByPoint(corner.set(x, y, 0).applyMatrix4(o.matrixWorld));
+      }
+    });
+    samples.push({ t, minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y });
+  }
+  setRigFrame(null, BODY_DEFAULTS); rig.updateMatrixWorld(true);
+  const cx = camera.position.x, cy = camera.position.y;
+  return { period, stepMs, camera: { left: cx + camera.left, right: cx + camera.right, bottom: cy + camera.bottom, top: cy + camera.top }, samples };
+};
+
 // Test hook: current rig state, read-only.
 export const arenaState = () => ({
   view: st.view,

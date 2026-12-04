@@ -12,7 +12,7 @@ import { savePrompt } from './library.js';
 import { initParts } from './parts.js';
 import { initSockets, sockets } from './sockets.js';
 import { initAssembly, assembly } from './assembly.js';
-import { initArena, arenaState, arenaSnapshot } from './arena.js';
+import { initArena, arenaState, arenaSnapshot, arenaSweep } from './arena.js';
 import { initModelPreview } from './model-preview.js';
 import { seedStarterBeasts } from './starter.js';
 import { initWorkbench, setWorkbenchMode } from './workbench.js';
@@ -382,6 +382,7 @@ async function boot() {
   window.__asTestSetView = (v, src) => viewports.setImage(v, src);
   window.__asArena = arenaState;
   window.__asArenaShot = arenaSnapshot;
+  window.__asArenaSweep = arenaSweep;
   window.__asState = () => ({ view: state.view, busy: state.busy,
     filled: viewports.filledCount(),
     sendDisabled: $('#send').disabled });
