@@ -9,7 +9,7 @@ import { storage } from './storage.js';
 import { viewports } from './viewports.js';
 import { sockets } from './sockets.js';
 import { assembly } from './assembly.js';
-import { samplePose, sampleBodyPose, BODY_DEFAULTS } from './poses.js';
+import { samplePose, sampleBodyPose, BODY_DEFAULTS, POSE_SEGMENT_MS } from './poses.js';
 import { loadTestModel, fitModelForArena, disposeGlb, selectModel, populateModelSelect } from './model-preview.js';
 import { buildMatch } from './arena/match.js';
 import { createEconomy, claimDaily, levelForXp, maxWager, validateWager, addXp, settleWager, XP_REWARDS } from './arena/economy.js';
@@ -25,7 +25,7 @@ const plane = (tex, w, h, x, y, z) => {
 };
 const currentMove = () => st.snap?.moves?.find(m => m.id === st.move) || null;
 const pick = { ids: [] };   // the player's ordered picks for the current round
-const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '', bodyRoot: null, model3D: false };
+const st = { view: 'left', move: '', playing: false, t0: 0, raf: 0, snap: null, pivots: new Map(), token: 0, match: null, matchBusy: false, lastKey: '', bodyRoot: null, model3D: false, frame: null };
 let wallet = createEconomy(), economyReady = false;
 let activeBeast = null, activeStake = 0, settled = false, settlementPromise = null, resultText = '';
 let renderer = null, scene, camera, host, note, rig = null, bodyW = 0, bodyH = 0;
@@ -92,22 +92,61 @@ function showWagerError(code) {
 function clearRig() {
   if (!rig) return;
   disposeGlb(rig);
-  scene.remove(rig); rig = null; st.bodyRoot = null; st.model3D = false; st.pivots = new Map();
+  scene.remove(rig); rig = null; st.bodyRoot = null; st.model3D = false; st.pivots = new Map(); st.frame = null;
 }
 
+/* Camera frame: the posed envelope when a rig is built (body box united with every
+   part's bounds over the rest pose and every move), else the body image box. */
 function fit() {
   if (!renderer || !host || !bodyW) return;
   const w = host.clientWidth || 1, h = host.clientHeight || 1;
   renderer.setSize(w, h, false);
+  const box = st.frame || { minX: 0, minY: -bodyH, maxX: bodyW, maxY: 0 };
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  const bw = box.maxX - box.minX, bh = box.maxY - box.minY;
   const pad = 1.2;
-  let halfH = (bodyH * pad) / 2, halfW = halfH * (w / h);
-  if (halfW < (bodyW * pad) / 2) { halfW = (bodyW * pad) / 2; halfH = halfW * (h / w); }
+  let halfH = (bh * pad) / 2, halfW = halfH * (w / h);
+  if (halfW < (bw * pad) / 2) { halfW = (bw * pad) / 2; halfH = halfW * (h / w); }
   camera.left = -halfW; camera.right = halfW; camera.top = halfH; camera.bottom = -halfH;
-  camera.position.set(bodyW / 2, -bodyH / 2, Math.max(bodyW, bodyH) * 3);
-  camera.lookAt(bodyW / 2, -bodyH / 2, 0);
-  camera.far = Math.max(1000, Math.max(bodyW, bodyH) * 8);
+  camera.position.set(cx, cy, Math.max(bw, bh) * 3);
+  camera.lookAt(cx, cy, 0);
+  camera.far = Math.max(1000, Math.max(bw, bh) * 8);
   camera.updateProjectionMatrix();
 }
+
+/* Apply one frame of posing: body channels, then every pivot. Playback and the
+   envelope sampler both use this, so the measured bounds match what plays. */
+function setRigFrame(live, body) {
+  if (st.bodyRoot) {
+    st.bodyRoot.position.set(bodyW / 2 + body.lunge * bodyW * 0.35, -bodyH / 2, 0);
+    st.bodyRoot.rotation.set(0, body.turn * DEG, body.lean * DEG, 'YXZ');
+  }
+  for (const [id, r] of st.pivots) {
+    const deg = live && id in live ? live[id] : r.rest;
+    r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
+  }
+}
+
+const ENVELOPE_STEP_MS = 40;
+/* Union of the body and all parts over the rest pose and every playable move,
+   sampled along each loop so no in-between pose leaves the frame. */
+function postureEnvelope(moves) {
+  const box = new THREE.Box3(new THREE.Vector3(0, -bodyH, -1), new THREE.Vector3(bodyW, 0, 1));
+  const sample = (live, body) => {
+    setRigFrame(live, body);
+    st.bodyRoot.updateMatrixWorld(true);
+    box.union(new THREE.Box3().setFromObject(st.bodyRoot, !st.model3D));
+  };
+  sample(null, BODY_DEFAULTS);
+  for (const m of moves || []) {
+    if (!m.poses || m.poses.length < 2) continue;
+    const period = m.poses.length * POSE_SEGMENT_MS;
+    for (let t = 0; t < period; t += ENVELOPE_STEP_MS) sample(samplePose(m.poses, t), sampleBodyPose(m.poses, t));
+  }
+  setRigFrame(null, BODY_DEFAULTS);
+  st.frame = { minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y };
+}
+
 
 function refreshMoves() {
   const sel = $('#arenaMove'); if (!sel) return;
@@ -123,6 +162,20 @@ function refreshMoves() {
 function updatePlay() {
   const m = currentMove(), btn = $('#arenaPlay');
   if (btn) { btn.disabled = !m || m.poses.length < 2; btn.textContent = st.playing ? 'Stop' : 'Play'; }
+}
+
+// True when following parent links from `a` loops back or runs too deep.
+// Such links fall back to the flat socket placement instead of nesting.
+function linkCycles(a, byId) {
+  const seen = new Set([a.id]);
+  let cur = a;
+  while (cur.parent && cur.parent.id) {
+    const next = byId.get(cur.parent.id);
+    if (!next || seen.has(next.id) || seen.size > 8) return true;
+    seen.add(next.id);
+    cur = next;
+  }
+  return false;
 }
 
 async function buildRig() {
@@ -160,20 +213,38 @@ async function buildRig() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(bodyW * 3, Math.max(bodyH * 0.02, 4)), new THREE.MeshBasicMaterial({ color: 0x2a2e36 }));
   floor.position.set(bodyW / 2, -bodyH - 2, -1); next.add(floor);
 
+  // Two passes: create every pivot first, then nest linked children inside
+  // their parent pivot so the scene graph carries the parent rotation down.
   const socks = sockets.list(v), items = snap.attached?.[v] || [];
+  const byId = new Map(items.map(x => [x.id, x]));
+  const made = [];
   for (const [i, a] of items.entries()) {
     const s = socks.find(x => x.id === a.socketId); if (!s) continue;
     const tex = await texture(a.part.dataUrl);
     if (token !== st.token) { tex.dispose(); return; }
     const j = a.part.joint, pivot = new THREE.Group();
-    pivot.position.set(s.x - bodyW / 2, -s.y + bodyH / 2, 1 + i * 0.01);
     pivot.add(plane(tex, a.part.width, a.part.height, a.part.width / 2 - j.x, -(a.part.height / 2 - j.y), 0));
-    bodyRoot.add(pivot);
     st.pivots.set(a.id, { pivot, rest: a.angle || 0 });
+    made.push({ a, s, i, pivot });
+  }
+  for (const { a, s, i, pivot } of made) {
+    pivot.position.z = 1 + i * 0.01;
+    const link = a.parent && a.parent.id ? byId.get(a.parent.id) : null;
+    const parentRec = link && !linkCycles(a, byId) ? st.pivots.get(link.id) : null;
+    if (parentRec) {
+      // Parent pivot origin == parent joint, so the anchor is local to it.
+      const pj = link.part.joint;
+      pivot.position.set(a.parent.x - pj.x, pj.y - a.parent.y, pivot.position.z);
+      parentRec.pivot.add(pivot);
+    } else {
+      pivot.position.set(s.x - bodyW / 2, -s.y + bodyH / 2, pivot.position.z);
+      bodyRoot.add(pivot);
+    }
   }
   const parts = items.length ? `${items.length} part${items.length === 1 ? '' : 's'}` : 'no parts attached';
   const moveHint = (snap.moves || []).length ? '' : ' · no moves yet: add poses in Build (Moves)';
   say(`${st.model3D ? '3D test body' : modelError ? '2D fallback' : '2D body'} · ${v} side · ${parts}${moveHint}${modelError ? ` · ${modelError}` : ''}`);
+  postureEnvelope(snap.moves);
   fit();
 }
 
@@ -200,14 +271,7 @@ function frame(now) {
   const m = currentMove();
   const live = st.playing && m && m.poses.length >= 2 ? samplePose(m.poses, now - st.t0) : null;
   const body = st.playing && m && m.poses.length >= 2 ? sampleBodyPose(m.poses, now - st.t0) : BODY_DEFAULTS;
-  if (st.bodyRoot) {
-    st.bodyRoot.position.set(bodyW / 2 + body.lunge * bodyW * 0.35, -bodyH / 2, 0);
-    st.bodyRoot.rotation.set(0, body.turn * DEG, body.lean * DEG, 'YXZ');
-  }
-  for (const [id, r] of st.pivots) {
-    const deg = live && id in live ? live[id] : r.rest;
-    r.pivot.rotation.z = -deg * DEG; // image y points down, so the world rotation is negated
-  }
+  setRigFrame(live, body);
   renderer.render(scene, camera);
 }
 
@@ -311,6 +375,7 @@ async function startMatch() {
     $('#arena3DBody').disabled = true;
     $('#arena3DModel').disabled = true;
     bodyW = built.match.width; bodyH = built.match.height;
+    st.frame = null;   // match rigs are framed on the body box; no posed envelope yet
     fit();
     $('#fightStart').textContent = 'Stop match';
     renderPick();
@@ -537,12 +602,62 @@ export function initArena() {
   }
 }
 
+// Test hook: render the current frame and read it back in the same task
+// (the renderer does not keep its drawing buffer).
+export const arenaSnapshot = () => {
+  if (!renderer || !scene || !camera) return null;
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+
+// Test hook: sweep a move's playback. Each step uses the same samplePose /
+// sampleBodyPose / setRigFrame path as frame(). Returns, per step, the world-space
+// bounds of every visible part and body plane (corners of each mesh, precise), plus
+// the camera frustum in world space. The floor (rig root, not bodyRoot) is excluded.
+export const arenaSweep = (moveId, stepMs = 20) => {
+  const m = st.snap?.moves?.find(x => x.id === moveId);
+  if (!m || !rig || !st.bodyRoot || !camera || m.poses.length < 2) return null;
+  const period = m.poses.length * POSE_SEGMENT_MS;
+  const samples = [];
+  const corner = new THREE.Vector3();
+  for (let t = 0; t <= period; t += stepMs) {
+    setRigFrame(samplePose(m.poses, t), sampleBodyPose(m.poses, t));
+    rig.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    st.bodyRoot.traverse(o => {
+      if (!o.isMesh || !o.geometry) return;
+      o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) {
+        box.expandByPoint(corner.set(x, y, 0).applyMatrix4(o.matrixWorld));
+      }
+    });
+    samples.push({ t, minX: box.min.x, minY: box.min.y, maxX: box.max.x, maxY: box.max.y });
+  }
+  setRigFrame(null, BODY_DEFAULTS); rig.updateMatrixWorld(true);
+  const cx = camera.position.x, cy = camera.position.y;
+  return { period, stepMs, camera: { left: cx + camera.left, right: cx + camera.right, bottom: cy + camera.bottom, top: cy + camera.top }, samples };
+};
+
 // Test hook: current rig state, read-only.
 export const arenaState = () => ({
   view: st.view,
-  camera: camera ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom, z: camera.position.z, near: camera.near, far: camera.far } : null,
+  camera: camera ? { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom, x: camera.position.x, y: camera.position.y, z: camera.position.z, near: camera.near, far: camera.far } : null,
   bounds: { bodyW, bodyH },
-  pivots: [...st.pivots.entries()].map(([id, r]) => ({ id, deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10 })),
+  frame: st.frame,
+  pivots: (() => { rig?.updateMatrixWorld(true); return [...st.pivots.entries()]; })().map(([id, r]) => {
+    const wp = r.pivot.getWorldPosition(new THREE.Vector3());
+    const up = r.pivot.parent;
+    const parentEntry = [...st.pivots.entries()].find(([, p]) => p.pivot === up);
+    const me = r.pivot.matrixWorld.elements;
+    return {
+      id,
+      deg: Math.round(-r.pivot.rotation.z / DEG * 10) / 10,
+      worldDeg: Math.round(-Math.atan2(me[1], me[0]) / DEG * 10) / 10,
+      parent: parentEntry ? parentEntry[0] : null,
+      world: { x: Math.round(wp.x * 10) / 10, y: Math.round(wp.y * 10) / 10 },
+    };
+  }),
   playing: st.playing,
   move: st.move,
   economy: { tokens: wallet.tokens, streak: wallet.streak, lastClaim: wallet.lastClaim },

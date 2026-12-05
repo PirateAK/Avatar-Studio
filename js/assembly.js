@@ -18,6 +18,53 @@ let ctx = { getView: () => null, onChange: () => {} };
 let overlay, g;
 const listFor = v => (attached[v] ||= []);
 
+/* ---- parent links (optional). An attachment may point at a parent
+   attachment: { id, x, y } where (x,y) is the child joint's anchor in parent
+   part pixels. Absent/null parent = the classic flat behaviour. ---- */
+const PARENT_CHAIN_MAX = 8;
+const linkedParentOf = a => (a.parent && a.parent.id ? a.parent : null);
+
+/* ordered ancestor chain [root … a]; broken or cyclic links degrade to flat */
+function chainOf(a, entries = listFor(selectedView())) {
+  const byId = new Map(entries.map(x => [x.id, x]));
+  const chain = [a];
+  const seen = new Set([a.id]);
+  let cur = a;
+  while (cur && chain.length < PARENT_CHAIN_MAX) {
+    const p = linkedParentOf(cur);
+    if (!p || !byId.has(p.id) || seen.has(p.id)) break;
+    cur = byId.get(p.id);
+    seen.add(cur.id);
+    chain.unshift(cur);
+  }
+  return chain;
+}
+
+/* would making `candidate` the parent of `a` create a cycle? */
+function wouldCycle(a, candidate) {
+  let cur = candidate, hops = 0;
+  while (cur && hops < PARENT_CHAIN_MAX) {
+    if (cur.id === a.id) return true;
+    const p = linkedParentOf(cur);
+    if (!p) return false;
+    cur = listFor(selectedView()).find(x => x.id === p.id);
+    hops++;
+  }
+  return true;
+}
+
+/* anchor for linking child → parent: the child joint's body-space point,
+   expressed in parent part pixels at the parent's current angle. Capturing
+   it at the parent's live angle means linking never visually moves anything. */
+function anchorFor(child, parent, v) {
+  const cs = sockets.list(v).find(s => s.id === child.socketId);
+  const ps = sockets.list(v).find(s => s.id === parent.socketId);
+  if (!cs || !ps) return null;
+  const th = angleOf(parent) * Math.PI / 180, c = Math.cos(th), sn = Math.sin(th);
+  const pj = parent.part.joint, rx = cs.x - ps.x, ry = cs.y - ps.y;
+  return { x: pj.x + c * rx + sn * ry, y: pj.y - sn * rx + c * ry };
+}
+
 function recordCopy(p) {
   return { id: p.id, name: p.name, tier: p.tier || 'green', hits: Number(p.hits) || 3,
     dataUrl: p.dataUrl, width: p.width, height: p.height,
@@ -52,6 +99,86 @@ function hitSocket(p) {
   }
   return best;
 }
+/* ---- pose conversion for parent links ----
+   Rendered angle = own angle + every ancestor's angle (what the arena nests).
+   Link stores local = rendered − parent rendered per keyframe and at rest, so the
+   on-screen pose does not change. Unlink reverses it. Nothing is clamped: if any
+   converted value leaves ±ANGLE_LIMIT the whole change is refused and reported. */
+const CONVERT_DP = 1000;
+const roundDeg = v => Math.round(v * CONVERT_DP) / CONVERT_DP;
+
+function ancestorsOf(a, entries) {
+  const byId = new Map(entries.map(x => [x.id, x]));
+  const out = [a], seen = new Set([a.id]);
+  let cur = a;
+  while (out.length < PARENT_CHAIN_MAX) {
+    const p = linkedParentOf(cur), nx = p && byId.get(p.id);
+    if (!nx || seen.has(nx.id)) break;
+    out.push(nx); seen.add(nx.id); cur = nx;
+  }
+  return out;
+}
+
+/* an attachment's stored angle at one context, read the way playback reads it:
+   key in this pose → that value; key absent from every pose of the move → rest angle;
+   key absent from this pose but present in others → 0 (samplePose). m/pose null = rest. */
+function localAt(x, m, pose) {
+  if (!pose) return x.angle || 0;
+  if (pose.angles && x.id in pose.angles) return pose.angles[x.id] ?? 0;
+  const inMove = m.poses.some(p => p.angles && x.id in p.angles);
+  return inMove ? 0 : (x.angle || 0);
+}
+
+function renderedAt(a, m, pose, entries) {
+  return ancestorsOf(a, entries).reduce((s, x) => s + localAt(x, m, pose), 0);
+}
+
+/* compute every converted value for `a` under new parent `target` (null = unlink).
+   Pure: reads state, changes nothing. Returns { rest, perMove, problems }. */
+function planConversion(a, target, entries) {
+  const problems = [];
+  const conv = (m, pose, label) => {
+    const wc = renderedAt(a, m, pose, entries);
+    const wp = target ? renderedAt(target, m, pose, entries) : 0;
+    const v = roundDeg(wc - wp);
+    if (Math.abs(v) > ANGLE_LIMIT) problems.push({ label, value: v });
+    return v;
+  };
+  const rest = conv(null, null, 'rest pose');
+  const perMove = moves.map(m => ({ m, values: m.poses.map((p, i) => conv(m, p, `${m.name} · pose ${i + 1}`)) }));
+  return { rest, perMove, problems };
+}
+
+function applyConversion(a, target, plan) {
+  a.angle = plan.rest;
+  for (const { m, values } of plan.perMove)
+    m.poses.forEach((p, i) => { p.angles = { ...(p.angles || {}), [a.id]: values[i] }; });
+}
+
+function linkAttachment(a, pid, v, entries) {
+  stopPlayback();
+  const target = pid ? entries.find(x => x.id === pid) : null;
+  let anchor = null;
+  if (pid) {
+    anchor = target ? anchorFor(a, target, v) : null;
+    if (!target || !anchor) { toast('Could not link: anchor point missing.', 'err'); renderList(); return; }
+  } else if (!a.parent) return;
+
+  const plan = planConversion(a, target, entries);
+  if (plan.problems.length) {
+    const shown = plan.problems.slice(0, 4).map(p => `${p.label} = ${p.value}°`).join(', ');
+    const more = plan.problems.length > 4 ? ` (+${plan.problems.length - 4} more)` : '';
+    toast(`Not ${pid ? 'linked' : 'unlinked'}: “${a.part.name}” would exceed ±${ANGLE_LIMIT}° at ${shown}${more}. Nothing changed.`, 'err');
+    renderList(); return;
+  }
+  applyConversion(a, target, plan);
+  a.parent = target ? { id: target.id, x: anchor.x, y: anchor.y } : null;
+  toast(target
+    ? `“${a.part.name}” linked to “${target.part.name}”. Angles converted to relative; pose unchanged.`
+    : `“${a.part.name}” unlinked — angles converted back to body-relative; pose unchanged.`);
+  ctx.onChange(); renderList(); draw();
+}
+
 function draw() {
   if (!overlay || !g) return; resizeCanvas();
   const dpr = devicePixelRatio || 1;
@@ -60,10 +187,26 @@ function draw() {
   const v=selectedView(), ss=sockets.list(v), entries=listFor(v);
   for (const a of entries) {
     const s=ss.find(x=>x.id===a.socketId), im=imageFor(a.part); if (!s || !im) continue;
-    const th=angleOf(a)*Math.PI/180, c=Math.cos(th), sn=Math.sin(th), jx=a.part.joint.x, jy=a.part.joint.y;
-    // part pixel (u,v) -> image space: rotate about the joint, then place the joint on the socket
-    const toImg=(u,v)=>{const dx=u-jx,dy=v-jy;return {x:s.x+c*dx-sn*dy,y:s.y+sn*dx+c*dy};};
-    const o=screen(toImg(0,0).x,toImg(0,0).y), px=screen(toImg(1,0).x,toImg(1,0).y), py=screen(toImg(0,1).x,toImg(0,1).y);
+    // part pixel (u,v) -> body image space, composing parent links:
+    // local: rotate (u,v) about the part joint, then place relative to the
+    // anchor point (parent link) or the own socket (flat).
+    const chain=chainOf(a);
+    const toBody=(u,vv)=>{
+      let px=u, py=vv;
+      for (let i=chain.length-1;i>=0;i--) {
+        const link=chain[i], th=angleOf(link)*Math.PI/180, c=Math.cos(th), sn=Math.sin(th);
+        const j=link.part.joint;
+        const dx=px-j.x, dy=py-j.y;
+        px=j.x+c*dx-sn*dy; py=j.y+sn*dx+c*dy;
+        const at=i>0?linkedParentOf(link):null;
+        const sock=at?null:ss.find(x=>x.id===link.socketId);
+        const bx=at?at.x:sock?.x, by=at?at.y:sock?.y;
+        if (bx==null||by==null) continue;
+        px+=bx-j.x; py+=by-j.y;
+      }
+      return {x:px,y:py};
+    };
+    const o=screen(toBody(0,0).x,toBody(0,0).y), px=screen(toBody(1,0).x,toBody(1,0).y), py=screen(toBody(0,1).x,toBody(0,1).y);
     g.setTransform((px.x-o.x)*dpr,(px.y-o.y)*dpr,(py.x-o.x)*dpr,(py.y-o.y)*dpr,o.x*dpr,o.y*dpr);
     g.drawImage(im,0,0,a.part.width,a.part.height);
   }
@@ -130,7 +273,12 @@ function renderList() {
   const ah=$('#buildAttached');ah.replaceChildren();
   if(!v)ah.append(el('div',{class:'muted tiny',text:'Select a viewport to see attachments.'}));
   else if(!entries.length)ah.append(el('div',{class:'muted tiny',text:`No parts attached to ${v}.`}));
-  else for(const a of entries)ah.append(el('div',{class:'attached-row'},el('span',{class:`tier-dot tier-${a.part.tier}`}),el('span',{class:'attached-name',text:a.part.name}),el('span',{class:'muted tiny',text:`${a.part.hits} hits`}),el('button',{class:`btn tiny${a.core?' is-on':''}`,type:'button',text:a.core?'Core ✓':'Core',title:'Core part: the beast loses when this detaches',onclick:()=>{a.core=!a.core;ctx.onChange();renderList();}}),el('button',{class:'btn tiny',type:'button',text:'Remove',onclick:()=>{const i=listFor(v).findIndex(x=>x.id===a.id);if(i>=0)listFor(v).splice(i,1);ctx.onChange();renderList();draw();}})));
+  else for(const a of entries)ah.append(el('div',{class:'attached-row'},el('span',{class:`tier-dot tier-${a.part.tier}`}),el('span',{class:'attached-name',text:a.part.name}),el('span',{class:'muted tiny',text:`${a.part.hits} hits`}),el('button',{class:`btn tiny${a.core?' is-on':''}`,type:'button',text:a.core?'Core ✓':'Core',title:'Core part: the beast loses when this detaches',onclick:()=>{a.core=!a.core;ctx.onChange();renderList();}}),
+    el('select',{class:'input tiny parent-select','aria-label':`Parent of ${a.part.name}`,title:'Link this part to a parent part: it inherits the parent rotation',
+      onchange:e=>linkAttachment(a,e.currentTarget.value,v,entries)},
+      el('option',{value:'',text:linkedParentOf(a)?'— body — (unlink)':'— body —'}),
+      ...entries.filter(x=>x.id!==a.id&&!wouldCycle(a,x)).map(x=>el('option',{value:x.id,text:`↳ ${x.part.name}`,selected:linkedParentOf(a)?.id===x.id}))),
+    el('button',{class:'btn tiny',type:'button',text:'Remove',onclick:()=>{const i=listFor(v).findIndex(x=>x.id===a.id);if(i>=0)listFor(v).splice(i,1);ctx.onChange();renderList();draw();}})));
   $('#buildViewLabel').textContent=v?`${v[0].toUpperCase()}${v.slice(1)} build`:'Select a side view';
   $('#buildShowView').disabled = !currentRecord();
   $('#buildCancel').disabled = !st.selected;
